@@ -8,6 +8,9 @@ MediaPipe·PyTorch·C++ OpenCV·Flask를 적용한 **실시간 수어 인식 웹
 
 원본 저장소: [eunno-kr/Team_SignBridge](https://github.com/eunno-kr/Team_SignBridge)
 
+**원본 대비 변경**: 화면(UI) 개선, 체험 모드 추가, 모델 · 이미지 경로의 상대 경로화<br>
+인식 모델과 C++ 카메라 모듈은 원본 팀 프로젝트의 것을 그대로 사용
+
 <br>
 
 <img src="docs/readme/signbridge_hangul.png" alt="SignBridge 한글 모드 실행 화면" width="88%">
@@ -32,7 +35,9 @@ MediaPipe·PyTorch·C++ OpenCV·Flask를 적용한 **실시간 수어 인식 웹
   - 한글 입력: 인식한 자모를 쌓고 양손 동작으로 조합 · 되돌리기 · 초기화
   - 다국어 자막: 한국어 · 영어 · 일본어 · 중국어 탭 전환
   - 음성 읽기: 인식 결과를 브라우저 음성 합성(Web Speech API)으로 출력
-  - 인식 기록 · 정확도 표시
+  - 체험 모드: 문장(반갑습니다 · 사랑합니다 · 고맙습니다 · 미안합니다)을 고르면 따라 할 수어를 순서대로 보여 주고 진행 상황을 단계별로 표시
+  - 학습된 수어 목록: 모드별로 학습한 수어를 이미지로 보여 주고, 인식된 항목을 강조
+  - 인식 기록: 시간 · 인식 결과 · 정확도를 표로 표시
 
 <details>
 <summary><b>용어 풀이</b></summary>
@@ -57,12 +62,22 @@ MediaPipe·PyTorch·C++ OpenCV·Flask를 적용한 **실시간 수어 인식 웹
 <table>
 <tr>
 <td width="50%" valign="top">
-<img src="docs/readme/signbridge_gesture.png" alt="제스처 인식 화면" width="100%">
-<p align="center"><b>제스처 인식 · 일본어 자막</b></p>
+<img src="docs/readme/signbridge_gesture.png" alt="제스처 모드 인식 화면" width="100%">
+<p align="center"><b>제스처 모드 · 브이 인식</b></p>
 </td>
 <td width="50%" valign="top">
-<img src="docs/readme/signbridge_hangul.png" alt="한글 모드 화면" width="100%">
-<p align="center"><b>한글 모드 · 모음 인식</b></p>
+<img src="docs/readme/signbridge_number.png" alt="숫자 모드 인식 화면" width="100%">
+<p align="center"><b>숫자 모드 · 0 인식</b></p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/readme/signbridge_hangul.png" alt="한글 모드 인식 화면" width="100%">
+<p align="center"><b>한글 모드 · 자음 인식</b></p>
+</td>
+<td width="50%" valign="top">
+<img src="docs/readme/signbridge_practice.png" alt="체험 모드 화면" width="100%">
+<p align="center"><b>체험 모드 · 반갑습니다 연습</b></p>
 </td>
 </tr>
 </table>
@@ -79,10 +94,11 @@ C++ OpenCV 카메라 모듈 ─ 프레임 캡처 · JPEG 인코딩
    │  TCP 소켓 (9999)
    ▼
 Python Flask 서버
-   ├─ MediaPipe ─ 손 랜드마크 21개 + 기본 제스처 8종
+   ├─ MediaPipe ─ 손 랜드마크 21개 + 기본 제스처 7종
    ├─ 제스처 모드 ─ MediaPipe Gesture Recognizer
    ├─ 숫자 모드 ─ LSTM (mynum_model.pth)
-   └─ 한글 모드 ─ 자모 인식 모델 + 양손 명령
+   ├─ 한글 모드 ─ 자모 인식 모델 + 양손 명령
+   └─ 체험 모드 ─ 한글 인식 + 문장 연습 진행 표시
    │
    ▼
 브라우저 (자막 · 정확도 · 기록 · 음성 읽기)
@@ -110,11 +126,20 @@ Python Flask 서버
 | 두 손 모두 쥐기 | 자모 조합 |
 | 왼손 펴기 + 오른손 쥐기 | 마지막 자모 삭제 |
 
-### 4-3. 모델
+### 4-3. 체험 모드
+
+1. 연습할 문장을 선택하면 문장을 자모로 나눠 수어 이미지를 순서대로 표시
+2. 한글 인식 결과가 기다리는 자모와 같으면 다음 단계로 진행
+3. 다른 자모로 인식되면 입력에서 제외하고 같은 단계를 다시 안내
+4. 마지막 자모까지 끝나면 두 손 모두 쥐기로 조합해 문장 완성
+
+- 학습된 자모만 사용하므로 학습하지 않은 `ㅔ`가 필요한 말(안녕하세요 등)은 제외
+
+### 4-4. 모델
 
 | 모델 | 대상 | 비고 |
 |---|---|---|
-| MediaPipe Gesture Recognizer | 기본 제스처 8종 | Google 사전 학습 모델 |
+| MediaPipe Gesture Recognizer | 기본 제스처 7종 | Google 사전 학습 모델 |
 | LSTM 2층 (128 → 64) | 숫자 수어 | 직접 촬영 데이터, 방향 벡터 40 + 관절 각도 15 = 55차원 |
 | 자모 인식 모델 | 한글 자음 · 모음 | 방향 벡터 60 + 관절 각도 15 = 75차원 |
 | LSTM 2층 (128 → 64) | 단어 수어 (동생 · 부상) | AI Hub 키포인트, 초기 버전 |
@@ -136,6 +161,13 @@ Python Flask 서버
 - **원인**: AI Hub의 1인 데이터로 학습해 다른 사람 · 환경에 일반화되지 않음
 - **해결 방법**: 팀원이 직접 수어를 촬영해 학습 데이터 추가
 - **결과**: 직접 촬영 데이터 기반의 숫자 · 한글 인식으로 확장
+
+### 5-3. 체험 모드에서 오인식 자모로 진행이 막힘
+
+- **문제점**: 잘못 인식된 자모가 입력에 남아, 맞는 수어를 해도 다음 단계로 넘어가지 못함
+- **원인**: 인식된 자모를 순서대로 쌓는 구조라, 끼어든 오인식 자모가 이후 입력을 막음
+- **해결 방법**: 체험 모드에서는 기다리는 자모가 아닌 인식 결과를 입력에서 제거하고, 맞는 자모가 나오면 바로 진행
+- **결과**: 되돌리기 동작 없이 문장 연습 진행
 
 ---
 

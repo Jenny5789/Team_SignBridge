@@ -236,22 +236,22 @@ except Exception as e:
     print(f"⚠️ 한글 자모 모델 로드 실패: {e}")
 # ── 제스처 매핑 ──────────────────────────
 GESTURE_KO = {
-    "None":"손을 보여주세요","Closed_Fist":"주먹","Open_Palm":"손바닥",
+    "None":"인식된 수어가 없습니다","Closed_Fist":"주먹","Open_Palm":"손바닥",
     "Pointing_Up":"위로","Thumb_Up":"좋아요","Thumb_Down":"싫어요",
     "Victory":"브이","ILoveYou":"사랑해요",
 }
 GESTURE_EN = {
-    "None":"Show your hand","Closed_Fist":"Fist","Open_Palm":"Open Palm",
+    "None":"No sign recognized","Closed_Fist":"Fist","Open_Palm":"Open Palm",
     "Pointing_Up":"Point Up","Thumb_Up":"Good","Thumb_Down":"Bad",
     "Victory":"Victory","ILoveYou":"I Love You",
 }
 GESTURE_JA = {
-    "None":"手を見せてください","Closed_Fist":"拳","Open_Palm":"手のひら",
+    "None":"認識された手話がありません","Closed_Fist":"拳","Open_Palm":"手のひら",
     "Pointing_Up":"上","Thumb_Up":"いいね","Thumb_Down":"嫌い",
     "Victory":"V","ILoveYou":"愛してる",
 }
 GESTURE_ZH = {
-    "None":"请展示您的手","Closed_Fist":"拳头","Open_Palm":"手掌",
+    "None":"未识别到手语","Closed_Fist":"拳头","Open_Palm":"手掌",
     "Pointing_Up":"向上","Thumb_Up":"好","Thumb_Down":"不好",
     "Victory":"V","ILoveYou":"我爱你",
 }
@@ -306,14 +306,14 @@ def stable(buf, val):
     buf.append(val)
     return Counter(buf).most_common(1)[0][0]
 
-def add_history(kind, code, labels):
-    """확정된 인식 결과를 시간과 함께 기록한다."""
+def add_history(kind, code, labels, conf=None):
+    """확정된 인식 결과를 시간과 함께 기록한다. conf는 0~1 신뢰도(없으면 None)."""
     if not code or code == "None":
         return
     record_key = f"{kind}:{code}"
     if state.get("last_record") == record_key:
         return
-    item = {"time": time.strftime("%H:%M"), "kind": kind, "code": code}
+    item = {"time": time.strftime("%H:%M"), "kind": kind, "code": code, "conf": conf}
     item.update(labels)
     state["history"].insert(0, item)
     state["history"] = state["history"][:20]
@@ -462,10 +462,10 @@ def detect_two_hand_command(right_hand, left_hand):
     return ""
 def hangul_status_text(lang):
     texts = {
-        "ko": "수어를 보여주세요.",
-        "en": "Please show me the sign language.",
-        "ja": "スーを見せてください。",
-        "zh": "请给我演示一下手语。",
+        "ko": "인식된 수어가 없습니다",
+        "en": "No sign recognized",
+        "ja": "認識された手話がありません",
+        "zh": "未识别到手语",
     }
     return texts.get(lang, texts["ko"])
 
@@ -542,11 +542,6 @@ def process():
         for lm in result.hand_landmarks:
             draw_hand(frame, lm, w, h)
 
-    # 소스 표시 (C++ or Browser)
-    src_color = (0, 255, 100) if source == "cpp" else (0, 150, 255)
-    cv2.putText(frame, f"Source: {source.upper()}", (10, h-10),
-                cv2.FONT_HERSHEY_SIMPLEX, 0.5, src_color, 1)
-
     # 제스처 모드에서만 구글 제스처 결과를 화면 상태에 반영
     if mode in ("gesture", "hangul") and result.gestures:
         new_g = stable(state["google_buffer"], result.gestures[0][0].category_name)
@@ -559,7 +554,7 @@ def process():
                 "en": GESTURE_EN.get(new_g, new_g),
                 "ja": GESTURE_JA.get(new_g, new_g),
                 "zh": GESTURE_ZH.get(new_g, new_g),
-            })
+            }, conf=float(result.gestures[0][0].score))
     elif mode in ("gesture", "hangul"):
         state["gesture"] = stable(state["google_buffer"], "None")
         state["gesture_conf"] = 0.0
@@ -602,7 +597,7 @@ def process():
                     if state["num"] != prev_num:
                         add_history("number", state["num"], NUMBER_WORDS.get(state["num"], {
                             "ko": state["num"], "en": state["num"], "ja": state["num"], "zh": state["num"]
-                        }))
+                        }), conf=n_conf)
                 else:
                     state["num"] = ""
         except Exception as e:
@@ -628,7 +623,7 @@ def process():
                 state["hangul_seq"].clear()
                 state["hangul_buffer"].clear()
                 state["hangul_reference_image"] = "/number-image/\uc591\uc190\ubcf4.png"
-                add_history("hangul_command", "reset", {"ko": "\ucd08\uae30\ud654", "en": "Reset", "ja": "Reset", "zh": "Reset", "image": "/number-image/\uc591\uc190\ubcf4.png"})
+                add_history("hangul_command", "reset", {"ko": "\ucd08\uae30\ud654", "en": "Reset", "ja": "初期化", "zh": "重置", "image": "/number-image/\uc591\uc190\ubcf4.png"})
             elif command == "combine" and state["jamo_buffer"]:
                 combined = compose_hangul_jamos(state["jamo_buffer"])
                 state["hangul"] = combined
@@ -638,7 +633,7 @@ def process():
                 state["hangul_seq"].clear()
                 state["hangul_buffer"].clear()
                 state["hangul_reference_image"] = "/number-image/\uc591\uc190\uc8fc.png"
-                add_history("hangul_command", "combine", {"ko": "\uc870\ud569", "en": "Combine", "ja": "Combine", "zh": "Combine", "image": "/number-image/\uc591\uc190\uc8fc.png"})
+                add_history("hangul_command", "combine", {"ko": "\uc870\ud569", "en": "Combine", "ja": "組み合わせ", "zh": "组合", "image": "/number-image/\uc591\uc190\uc8fc.png"})
             elif command == "undo" and state["jamo_buffer"]:
                 state["jamo_buffer"].pop()
                 state["hangul"] = " ".join(state["jamo_buffer"])
@@ -646,7 +641,7 @@ def process():
                 state["hangul_seq"].clear()
                 state["hangul_buffer"].clear()
                 state["hangul_reference_image"] = "/number-image/\ud55c\uc190\uc8fc.png"
-                add_history("hangul_command", "undo", {"ko": "\ub418\ub3cc\ub9ac\uae30", "en": "Undo", "ja": "Undo", "zh": "Undo", "image": "/number-image/\ud55c\uc190\uc8fc.png"})
+                add_history("hangul_command", "undo", {"ko": "\ub418\ub3cc\ub9ac\uae30", "en": "Undo", "ja": "元に戻す", "zh": "撤销", "image": "/number-image/\ud55c\uc190\uc8fc.png"})
             state["last_command_time"] = now_time
             state["active_two_hand_command"] = command
 
@@ -692,7 +687,7 @@ def process():
                         state["hangul_reference_image"] = ""
                         if not state["jamo_buffer"] or state["jamo_buffer"][-1] != top_h:
                             state["jamo_buffer"].append(top_h)
-                            add_history("hangul_jamo", top_h, {"ko": top_h, "en": top_h, "ja": top_h, "zh": top_h})
+                            add_history("hangul_jamo", top_h, {"ko": top_h, "en": top_h, "ja": top_h, "zh": top_h}, conf=h_conf)
             except Exception:
                 state["hangul"] = ""
                 state["hangul_conf"] = 0.0
@@ -721,10 +716,10 @@ def process():
         selected_trans = ""
         if not display:
             number_prompts = {
-                "ko": "숫자를 보여주세요",
-                "en": "Show a number",
-                "ja": "数字を見せてください",
-                "zh": "请展示数字",
+                "ko": "인식된 수어가 없습니다",
+                "en": "No sign recognized",
+                "ja": "認識された手話がありません",
+                "zh": "未识别到手语",
             }
             display = number_prompts.get(lang, number_prompts["ko"])
             conf = 0.0
@@ -748,7 +743,7 @@ def process():
         "gesture": g,
         "trans_label": trans_labels.get(lang, "KO"),
         "trans_text": selected_trans,
-        "history": [{"time": h["time"], "text": h.get(lang, h.get("ko", "")), "kind": h.get("kind", ""), "image": h.get("image", "")} for h in state["history"]],
+        "history": [{"time": h["time"], "text": h.get(lang, h.get("ko", "")), "kind": h.get("kind", ""), "image": h.get("image", ""), "conf": (None if h.get("conf") is None else round(h["conf"] * 100))} for h in state["history"]],
         "num": state["num"],
         "jamo_buffer": state["jamo_buffer"],
         "hangul": state["hangul"],
@@ -768,6 +763,29 @@ def status():
 def number_image(filename):
     return send_from_directory(IMAGE_DIR, filename)
 
+@app.route('/reset-hangul', methods=['POST'])
+def reset_hangul():
+    """체험 모드에서 새 연습을 시작할 때 한글 입력 상태를 비운다."""
+    state["jamo_buffer"].clear()
+    state["hangul"] = ""
+    state["hangul_conf"] = 0.0
+    state["hangul_reference_image"] = ""
+    state["hangul_seq"].clear()
+    state["hangul_buffer"].clear()
+    return jsonify({"ok": True})
+
+@app.route('/practice-sync', methods=['POST'])
+def practice_sync():
+    """체험 모드: 잘못 인식된 자모를 버리고 입력 버퍼를 맞는 자모만 남긴다."""
+    data = request.get_json(silent=True) or {}
+    jamo = data.get("jamo", [])
+    if (not isinstance(jamo, list) or len(jamo) > 30
+            or not all(isinstance(j, str) and j in HANGUL_CLASSES for j in jamo)):
+        return jsonify({"ok": False}), 400
+    state["jamo_buffer"][:] = jamo
+    state["hangul_buffer"].clear()
+    return jsonify({"ok": True})
+
 @app.route('/')
 def index():
     return HTML
@@ -776,112 +794,284 @@ HTML = """<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SignBridge</title>
 <style>
+  :root{
+    --bg:#fffdf7;--surface:#ffffff;--cream:#fff8e1;--cream-line:#f6e7b4;--line:#ece6d3;
+    --ink:#17261f;--muted:#6f6f63;--amber:#fbbf24;--amber-dark:#e8a500;
+    --green-bg:#e6f4ea;--green:#1e7a3c;--red:#e5383b;
+  }
   *{margin:0;padding:0;box-sizing:border-box}
-  body{background:#0a0a0a;color:#f0f0f0;font-family:'Noto Sans KR',sans-serif;min-height:100vh}
-  .header{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid #222}
-  .header-title{font-size:18px;font-weight:700;color:#fbbf24}
-  .live-badge{display:flex;align-items:center;gap:6px;font-size:13px;color:#fbbf24;font-weight:700}
-  .live-dot{width:8px;height:8px;border-radius:50%;background:#ef4444;animation:pulse 1.5s infinite}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
-  .cpp-status{padding:8px 24px;background:#111;border-bottom:1px solid #222;font-size:12px;}
-  .cpp-on{color:#0f6e56}.cpp-off{color:#888}
-  .lang-tabs{display:flex;gap:8px;padding:12px 24px;border-bottom:1px solid #222}
-  .lang-tab{padding:6px 16px;border-radius:6px;font-size:13px;cursor:pointer;border:1px solid #333;background:transparent;color:#888;transition:all .2s}
-  .lang-tab.active{background:#fbbf24;color:#0a0a0a;border-color:#fbbf24}
-  .mode-tabs{display:flex;gap:8px;padding:0 24px 12px;border-bottom:1px solid #222}
-  .mode-tab{padding:7px 16px;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid #333;background:#111;color:#888;transition:all .2s}
-  .mode-tab.active{background:#0f6e56;color:#fff;border-color:#0f6e56}
-  .main{display:grid;grid-template-columns:1fr 2fr 1fr;gap:16px;padding:16px 24px}
-  .panel{background:#111;border:1px solid #222;border-radius:12px;padding:16px}
-  .panel-title{font-size:12px;color:#666;margin-bottom:12px}
-  .ref-img{width:100%;aspect-ratio:1;background:#1a1a1a;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:64px;overflow:hidden}
-  .ref-img img{width:88%;height:88%;object-fit:contain;display:block}
-  .cam-wrap{background:#000;border-radius:8px;overflow:hidden}
-  .cam-wrap img{width:100%;display:block}
-  .conf-bar{height:8px;background:#1e1e1e;border-radius:4px;overflow:hidden;margin-top:8px}
-  .conf-fill{height:100%;background:linear-gradient(90deg,#fbbf24,#f59e0b);border-radius:4px;transition:width .3s}
-  .result-box{background:#1a1a1a;border-radius:8px;padding:16px;text-align:center;min-height:120px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
-  .result-word{font-size:28px;font-weight:700;color:#fbbf24}
-  .speak-btn{margin-top:4px;padding:7px 14px;border-radius:6px;border:1px solid #333;background:#111;color:#fbbf24;font-size:13px;font-weight:700;cursor:pointer;transition:all .2s}
-  .speak-btn:hover:not(:disabled){background:#fbbf24;color:#0a0a0a;border-color:#fbbf24}
-  .speak-btn:disabled{color:#555;border-color:#262626;background:#151515;cursor:not-allowed;opacity:.65}
-  .subtitle-bar{background:#111;border-top:1px solid #222;padding:14px 24px;display:flex;align-items:center;gap:12px}
-  .history-bar{background:#0d0d0d;border-top:1px solid #1f1f1f;padding:10px 24px;display:flex;align-items:center;gap:10px;font-size:12px;color:#666;overflow:hidden;white-space:nowrap}
-  .history-list{display:flex;gap:16px;overflow:hidden}
-  .history-item{display:inline-flex;gap:5px;align-items:center;color:#777}
-  .history-time{color:#fbbf24;font-weight:700}
+  body{background:var(--bg);color:var(--ink);font-family:'Noto Sans KR','Malgun Gothic',sans-serif;min-height:100vh}
+  html[lang='ja'] body{font-family:'Yu Gothic UI','Meiryo','Hiragino Sans','Noto Sans JP','Noto Sans KR',sans-serif}
+  html[lang='zh-CN'] body{font-family:'Microsoft YaHei UI','Microsoft YaHei','PingFang SC','Noto Sans SC','Noto Sans KR',sans-serif}
+  html[lang='ko'] body{word-break:keep-all}
+  .wrap{max-width:1280px;margin:0 auto;padding:0 clamp(12px,2vw,24px) clamp(16px,3vh,40px)}
+  svg{display:block}
+
+  .header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:clamp(8px,2vh,20px) 0 clamp(6px,1.6vh,16px)}
+  .brand{display:flex;align-items:center;gap:22px;min-width:0}
+  .logo{font-size:clamp(22px,2.4vw,30px);font-weight:800;letter-spacing:-.5px;color:var(--ink);white-space:nowrap}
+  .logo span{color:var(--amber-dark)}
+  .brand-divider{width:1px;height:clamp(36px,5vh,52px);background:var(--line)}
+  .header-title{font-size:clamp(18px,2.1vw,26px);font-weight:800;line-height:1.2}
+  .header-sub{font-size:14px;color:var(--muted);margin-top:4px}
+  .live-badge{display:flex;align-items:center;gap:6px;color:#ff6b6b;font-size:13px;font-weight:800;white-space:nowrap}
+  .live-dot{width:10px;height:10px;border-radius:50%;background:var(--red);animation:pulse 1.5s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.3}}
+
+  .controls{display:flex;flex-wrap:wrap;align-items:center;gap:14px 28px;padding:clamp(8px,1.4vh,14px) 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .group{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .group-label{font-size:16px;font-weight:700;margin-right:4px}
+  .group-divider{width:1px;height:36px;background:var(--line)}
+  .tab-divider{width:2px;height:28px;background:#cfc6a8;margin:0 8px;border-radius:2px}
+  #mode-practice{background:#14352a;border-color:#14352a;color:#fff}
+  #mode-practice svg{color:var(--amber)}
+  #mode-practice:hover{border-color:var(--amber)}
+  #mode-practice.active{background:var(--amber);border-color:var(--amber);color:var(--ink)}
+  #mode-practice.active svg{color:var(--ink)}
+  .tab{display:inline-flex;align-items:center;gap:6px;padding:clamp(6px,1vh,9px) clamp(12px,1.4vw,18px);border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:14px;font-weight:600;cursor:pointer;transition:all .15s;user-select:none}
+  .tab:hover{border-color:var(--amber)}
+  .tab.active{background:#fde58a;border-color:var(--amber);box-shadow:0 1px 0 rgba(0,0,0,.06)}
+  .tab .cc{font-size:11px;font-weight:700;color:var(--muted)}
+  .cpp-status{padding:8px 0 0;font-size:12px;color:var(--muted)}
+  .cpp-status:empty{display:none}
+  .cpp-on{color:var(--green)}
+
+  .row-top{display:grid;grid-template-columns:1.5fr 1fr clamp(230px,23vw,320px);gap:clamp(10px,1.6vw,20px);margin-top:clamp(8px,1.6vh,16px)}
+  .row-bottom{margin-top:clamp(10px,2vh,20px)}
+
+  .cam-card{position:relative;border-radius:20px;overflow:hidden;background:#2a2a2a;height:clamp(220px,46vh,560px);display:flex;align-items:center;justify-content:center}
+  .cam-card img{width:100%;height:100%;object-fit:contain;display:block}
+  .cam-card img[src=""]{display:none !important}
+  .cam-status{font-size:14px;color:#ddd;text-align:center;padding:40px}
+  .cam-top{position:absolute;top:14px;left:14px;display:flex;align-items:center;gap:10px;padding:7px 14px;border-radius:10px;background:rgba(40,40,40,.78);color:#fff}
+  .cam-label{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;padding-left:10px;border-left:1px solid rgba(255,255,255,.28)}
+  .frame-guide{position:absolute;left:20%;right:20%;top:18%;bottom:24%;pointer-events:none}
+  .frame-guide i{position:absolute;width:34px;height:34px;border:4px solid var(--amber)}
+  .frame-guide i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0;border-top-left-radius:10px}
+  .frame-guide i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0;border-top-right-radius:10px}
+  .frame-guide i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0;border-bottom-left-radius:10px}
+  .frame-guide i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0;border-bottom-right-radius:10px}
+  .cam-tools{position:absolute;right:14px;bottom:14px;display:flex;gap:10px}
+  .tool-btn{width:44px;height:44px;border:0;border-radius:12px;background:#fff;color:var(--ink);cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.25);transition:transform .1s}
+  .tool-btn:hover{transform:translateY(-1px);background:#fff4cc}
+
+  .result-card{position:relative;overflow:hidden;border-radius:20px;border:1px solid var(--cream-line);background:linear-gradient(135deg,#fffbea,#fff3c9);padding:clamp(12px,2vh,22px) clamp(14px,1.8vw,26px);display:flex;flex-direction:column}
+  .card-title{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700}
+  .card-title svg{color:var(--amber-dark)}
+  .result-word{flex:1;display:flex;align-items:center;justify-content:center;text-align:center;font-size:clamp(24px,min(3.4vw,7vh),56px);font-weight:800;line-height:1.2;overflow-wrap:anywhere;text-wrap:balance;padding:clamp(6px,1.5vh,18px) 0;min-height:0}
+  .result-trans{text-align:center;font-size:16px;color:var(--muted);min-height:22px;margin-bottom:10px}
+  .speak-btn{align-self:center;display:flex;align-items:center;gap:10px;padding:10px 30px;border-radius:999px;border:2px solid var(--amber);background:#fffbea;color:var(--ink);font-size:17px;font-weight:700;cursor:pointer;transition:all .15s}
+  .speak-btn:hover:not(:disabled){background:var(--amber)}
+  .speak-btn:disabled{opacity:.5;cursor:not-allowed}
+  .conf-row{display:flex;align-items:flex-end;justify-content:space-between;margin-top:clamp(10px,2vh,24px)}
+  .conf-label{font-size:16px;font-weight:700}
+  .conf-value{font-size:24px;font-weight:700}
+  .conf-bar{height:12px;background:#eee7d2;border-radius:6px;overflow:hidden;margin-top:8px}
+  .conf-fill{height:100%;background:linear-gradient(90deg,#fbbf24,#f59e0b);border-radius:6px;transition:width .3s}
+
+
+  .history-card{border-radius:20px;border:1px solid var(--line);background:var(--surface);padding:18px 22px}
+  .history-head{display:grid;grid-template-columns:100px 1fr 90px;gap:12px;margin-top:12px;padding:8px 14px;border-radius:8px;background:#f3efe2;font-size:14px;font-weight:700;color:var(--muted)}
+  .history-head span:last-child{text-align:right}
+  .history-rows{margin-top:4px;display:flex;flex-direction:column;gap:2px;max-height:clamp(96px,17vh,240px);overflow:auto}
+  .history-row{display:grid;grid-template-columns:100px 1fr 90px;align-items:center;gap:12px;padding:clamp(6px,1vh,10px) 14px;border-radius:8px;font-size:clamp(14px,2vh,18px)}
+  .history-row:nth-child(odd){background:#faf8f2}
+  .history-time{color:var(--muted);font-size:16px}
+  .history-text{display:flex;align-items:center;gap:8px;font-weight:500}
   .history-command-image{width:28px;height:28px;object-fit:contain;border-radius:3px}
-  .cam-status{font-size:12px;color:#666;text-align:center;padding:40px}
+  .history-conf{justify-self:end;padding:3px 14px;border-radius:10px;background:var(--green-bg);color:var(--green);font-size:16px;font-weight:700}
+  .history-empty{padding:18px 14px;color:var(--muted);font-size:14px}
+
+  .gallery-card{position:relative;border-radius:20px;border:1px solid var(--cream-line);background:#fffbea;overflow:hidden;min-height:260px}
+  .gallery-inner{position:absolute;inset:0;overflow:auto;padding:12px 12px}
+  .gallery-tabs{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .g-tab{white-space:nowrap;padding:4px 12px;border-radius:999px;border:1px solid var(--line);background:#fff;font:inherit;font-size:12px;font-weight:600;cursor:pointer}
+  .g-tab:hover{border-color:var(--amber)}
+  .g-tab.active{background:#fde58a;border-color:var(--amber)}
+  .gallery-hint{font-size:12px;line-height:1.4;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+  .g-group-title{font-size:14px;font-weight:700;margin:10px 0 6px}
+  .g-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(60px,1fr));gap:6px;margin-top:8px}
+  .g-group-title + .g-grid{margin-top:0}
+  .g-item{border:2px solid transparent;border-radius:12px;background:#fff;padding:5px;text-align:center;transition:all .15s}
+  .g-item.active{border-color:var(--amber);background:#fde58a;box-shadow:0 0 0 3px rgba(251,191,36,.35)}
+  .g-img{aspect-ratio:1;border-radius:8px;background:#14352a;display:flex;align-items:center;justify-content:center;font-size:32px;overflow:hidden}
+  .g-img img{width:88%;height:88%;object-fit:contain;display:block}
+  .g-img .pair{font-size:22px;white-space:nowrap}
+  .pr-pair{font-size:20px;white-space:nowrap}
+  .g-name{margin-top:3px;font-size:13px;font-weight:600;overflow-wrap:anywhere}
+  .g-desc{font-size:11px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;text-wrap:balance}
+
+  .practice-card{margin-top:clamp(8px,1.6vh,16px);border-radius:20px;border:1px solid var(--cream-line);background:#fffbea;padding:12px 18px}
+  .pr-hint{font-size:12px;color:var(--muted)}
+  .pr-sep{color:#cfc6a8;font-size:22px;font-weight:300;line-height:1}
+  .pr-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px}
+  .pr-chips{display:flex;flex-wrap:wrap;gap:8px}
+  .pr-chip{padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+  .pr-chip:hover{border-color:var(--amber)}
+  .pr-chip.active{background:#fde58a;border-color:var(--amber)}
+  .pr-stage{margin-top:8px;display:flex;align-items:center;gap:18px}
+  .pr-info{display:flex;flex-direction:column;gap:6px;min-width:0}
+  .pr-big{width:116px;flex:none;text-align:center;border:3px solid var(--amber);border-radius:16px;background:#fde58a;padding:6px;animation:pop .25s ease}
+  .pr-big.done{border-color:#9ad3a8;background:var(--green-bg)}
+  .pr-big.wrong{border-color:var(--red);background:#ffe3e3}
+  .pr-big-img{aspect-ratio:1;border-radius:10px;background:#14352a;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#fff}
+  .pr-big-img img{width:92%;height:92%;object-fit:contain;display:block}
+  .pr-big-img .big-pair{font-size:38px;white-space:nowrap}
+  .pr-big-img .big-mark{font-size:56px;color:#7ee0a0}
+  .pr-big-name{font-size:15px;font-weight:800;margin-top:4px}
+  @keyframes pop{from{transform:scale(.8);opacity:.5}to{transform:scale(1);opacity:1}}
+  body.practice-on .cam-card{height:clamp(200px,34vh,440px)}
+  .pr-target{font-size:26px;font-weight:800;min-width:80px}
+  .pr-steps{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pr-step{width:48px;text-align:center;opacity:.55;border:2px solid transparent;border-radius:10px;padding:3px;background:#fff}
+  .pr-step.current{opacity:1;border-color:var(--amber);background:#fde58a}
+  .pr-step.done{opacity:1;border-color:#9ad3a8;background:var(--green-bg)}
+  .pr-step.wrong{opacity:1;border-color:var(--red);background:#ffe3e3}
+  .pr-img{aspect-ratio:1;border-radius:6px;background:#14352a;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .pr-img img{width:88%;height:88%;object-fit:contain;display:block}
+  .pr-name{font-size:12px;font-weight:600;margin-top:2px;white-space:nowrap}
+  .pr-step.pr-combine{width:auto;min-width:56px;padding:3px 6px}
+  .pr-arrow{font-weight:800;color:var(--muted);padding:0 2px}
+  .pr-msg{font-size:15px;font-weight:700;overflow-wrap:anywhere;text-wrap:balance}
+  .pr-msg.ok{color:var(--green)}
+  .pr-msg.bad{color:var(--red)}
+
+  @media (max-height:780px){
+    .header-sub{display:none}
+  }
+  @media (max-width:900px){
+    .row-top,.row-bottom{grid-template-columns:1fr}
+    .header{flex-wrap:wrap}
+    .group-divider{display:none}
+    .header-title{font-size:20px}
+    .gallery-card{overflow:visible;min-height:0}
+    .gallery-inner{position:static;max-height:60vh}
+  }
 </style>
 </head>
 <body>
-<div class="header">
-  <div class="header-title" id="app-title">◆ 실시간 <b style="color:#fbbf24">수어</b> 번역 자막 시스템</div>
-  <div class="live-badge"><div class="live-dot"></div> LIVE</div>
-</div>
-<div class="cpp-status" id="cpp-status">
-  <span class="cpp-off">⏳ C++ 카메라 서버 대기 중... (camera_server 실행 시 자동 연결)</span>
-</div>
-<div class="lang-tabs">
-  <div class="lang-tab active" id="tab-ko" onclick="setLang('ko')">🇰🇷 한국어</div>
-  <div class="lang-tab" id="tab-en" onclick="setLang('en')">🇺🇸 ENG</div>
-  <div class="lang-tab" id="tab-ja" onclick="setLang('ja')">🇯🇵 JPN</div>
-  <div class="lang-tab" id="tab-zh" onclick="setLang('zh')">🇨🇳 CHN</div>
-</div>
-<div class="mode-tabs">
-  <div class="mode-tab active" id="mode-gesture" onclick="setMode('gesture')">제스처 모드</div>
-  <div class="mode-tab" id="mode-number" onclick="setMode('number')">숫자 모드</div>
-  <div class="mode-tab" id="mode-hangul" onclick="setMode('hangul')">한글 모드</div>
-</div>
-<div class="main">
-  <div class="panel">
-    <div class="panel-title" id="ref-title">학습된 수어 이미지</div>
-    <div class="ref-img" id="ref-emoji">🤟</div>
-    <div style="margin-top:12px;font-size:13px;color:#666;text-align:center" id="ref-guide">수어를 보여주세요</div>
+<div class="wrap">
+  <div class="header">
+    <div class="brand">
+      <div class="logo">Sign<span>Bridge</span></div>
+      <div class="brand-divider"></div>
+      <div>
+        <div class="header-title" id="app-title">실시간 수어 번역 자막 시스템</div>
+        <div class="header-sub" id="app-sub">카메라로 수어를 인식하고, 자연어로 번역해 실시간 자막과 음성으로 제공합니다.</div>
+      </div>
+    </div>
   </div>
-  <div class="panel">
-    <div class="panel-title" id="cam-title">📷 라이브 캠</div>
-    <div class="cam-wrap">
+
+  <div class="controls">
+    <div class="group">
+      <span class="group-label" id="lang-label">언어 선택</span>
+      <div class="tab lang-tab active" id="tab-ko" onclick="setLang('ko')"><span class="cc">KR</span><span id="tl-ko">한국어</span></div>
+      <div class="tab lang-tab" id="tab-en" onclick="setLang('en')"><span class="cc">US</span><span id="tl-en">ENG</span></div>
+      <div class="tab lang-tab" id="tab-ja" onclick="setLang('ja')"><span class="cc">JP</span><span id="tl-ja">JPN</span></div>
+      <div class="tab lang-tab" id="tab-zh" onclick="setLang('zh')"><span class="cc">CN</span><span id="tl-zh">CHN</span></div>
+    </div>
+    <div class="group-divider"></div>
+    <div class="group">
+      <span class="group-label" id="mode-label">인식 모드</span>
+      <div class="tab mode-tab active" id="mode-gesture" onclick="setMode('gesture')">제스처 모드</div>
+      <div class="tab mode-tab" id="mode-number" onclick="setMode('number')">숫자 모드</div>
+      <div class="tab mode-tab" id="mode-hangul" onclick="setMode('hangul')">한글 모드</div>
+      <div class="tab-divider"></div>
+      <div class="tab mode-tab" id="mode-practice" onclick="setMode('practice')"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg><span id="mode-practice-label">체험 모드</span></div>
+    </div>
+  </div>
+  <div class="cpp-status" id="cpp-status"></div>
+
+  <div class="practice-card" id="practice-card" style="display:none">
+    <div class="pr-head">
+      <div class="card-title">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.6 1.5 6.8L12 17l-6.1 3.4 1.5-6.8L2.2 9l6.9-.7z"/></svg>
+        <span id="practice-title">체험 모드</span>
+      </div>
+      <span class="pr-sep">|</span>
+      <div class="pr-chips"></div>
+      <span class="pr-sep">|</span>
+      <div class="pr-hint"></div>
+    </div>
+    <div class="pr-stage"></div>
+  </div>
+
+  <div class="row-top">
+    <div class="cam-card" id="cam-card">
       <img id="processed-frame" src="" style="display:none">
       <div class="cam-status" id="cam-status">카메라 시작 중...</div>
+      <div class="cam-top">
+      <div class="live-badge"><div class="live-dot"></div>LIVE</div>
+      <div class="cam-label">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+        <span id="cam-title">라이브 캠</span>
+      </div>
+      </div>
+      <div class="frame-guide"><i></i><i></i><i></i><i></i></div>
+      <div class="cam-tools">
+        <button class="tool-btn" id="btn-pause" onclick="togglePause()" title="일시정지">
+          <svg id="icon-pause" width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+          <svg id="icon-play" width="22" height="22" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M8 5v14l11-7z"/></svg>
+        </button>
+      </div>
     </div>
-    <div class="conf-bar"><div class="conf-fill" id="conf-fill" style="width:0%"></div></div>
-    <div style="font-size:12px;color:#fbbf24;margin-top:6px" id="conf-text">정확도 0%</div>
-  </div>
-  <div class="panel">
-    <div class="panel-title" id="result-title">분석결과</div>
-    <div class="result-box">
+
+    <div class="result-card">
+      <div class="card-title">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 11h4v9H4zM10 4h4v16h-4zM16 8h4v12h-4z"/></svg>
+        <span id="result-title">번역 결과</span>
+      </div>
       <div class="result-word" id="result-word">—</div>
-      <button class="speak-btn" id="speak-btn" onclick="speakCurrentResult()" disabled>🔊 읽기</button>
+      <div class="result-trans" id="sub-trans"></div>
+      <button class="speak-btn" id="speak-btn" onclick="speakCurrentResult()" disabled>
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3 10v4h4l5 4V6L7 10H3zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+        <span id="speak-text">읽기</span>
+      </button>
+      <div class="conf-row">
+        <span class="conf-label" id="conf-label">정확도</span>
+        <span class="conf-value" id="conf-text">0%</span>
+      </div>
+      <div class="conf-bar"><div class="conf-fill" id="conf-fill" style="width:0%"></div></div>
     </div>
-    <div style="margin-top:12px;font-size:11px;color:#555" id="history-title">최근 인식</div>
-    <div id="mini-history" style="display:flex;flex-direction:column;gap:4px;margin-top:6px"></div>
+
+    <aside class="gallery-card"><div class="gallery-inner">
+      <div class="card-title">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>
+        <span id="gallery-title">학습된 수어 목록</span>
+      </div>
+        <div class="gallery-hint" id="gallery-hint"></div>
+      <div class="gallery-tabs" id="gallery-tabs"></div>
+      <div id="gallery-body"></div>
+    </div></aside>
   </div>
-</div>
-<div class="subtitle-bar">
-  <div style="font-size:12px;color:#666" id="subtitle-label">실시간 번역 자막 →</div>
-  <div style="font-size:16px;font-weight:700" id="sub-main">—</div>
-  <div style="font-size:14px;color:#888" id="sub-trans"></div>
-</div>
-<div class="history-bar">
-  <span id="history-bar-label">기록</span>
-  <div class="history-list" id="history-list"></div>
+
+  <div class="row-bottom">
+    <div class="history-card">
+      <div class="card-title">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+        <span id="history-title">최근 인식 기록</span>
+      </div>
+      <div class="history-head"><span id="hh-time">시간</span><span id="hh-result">인식 결과</span><span id="hh-conf">정확도</span></div>
+      <div class="history-rows" id="history-rows"></div>
+    </div>
+  </div>
 </div>
 
 <video id="video" style="display:none" autoplay playsinline></video>
 <canvas id="canvas" style="display:none"></canvas>
 
 <script>
-let activeLang='ko', recognitionMode='gesture', processing=false, lastConf=0, lastCppConnected=false, currentSpeechText='';
+let activeLang='ko', recognitionMode='gesture', processing=false, lastConf=0, lastCppConnected=false, currentSpeechText='', paused=false;
 const GESTURE_EMOJI={
   'None':'❌','Closed_Fist':'✊','Open_Palm':'🖐',
   'Pointing_Up':'☝️','Thumb_Up':'👍','Thumb_Down':'👎',
   'Victory':'✌️','ILoveYou':'🤟'
 };
 const NUMBER_IMAGE={
-  '0':'/number-image/0.png',  
+  '0':'/number-image/0.png',
   '1':'/number-image/1.png',
   '2':'/number-image/2.png',
   '3':'/number-image/3.png',
@@ -891,19 +1081,18 @@ const NUMBER_IMAGE={
   '7':'/number-image/7.png',
   '8':'/number-image/8.png',
   '9':'/number-image/9.png',
-
 };
 const HANGUL_IMAGE={};
-['\u3131','\u3134','\u3137','\u3139','\u3141','\u3142','\u3145','\u3147','\u3148','\u314A','\u314B','\u314C','\u314D','\u314E',
- '\u314F','\u3150','\u3151','\u3152','\u3153','\u3154','\u3155','\u3156','\u3157','\u315B','\u315C','\u3160','\u3161','\u3163']
+['ㄱ','ㄴ','ㄷ','ㄹ','ㅁ','ㅂ','ㅅ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ',
+ 'ㅏ','ㅐ','ㅑ','ㅒ','ㅓ','ㅔ','ㅕ','ㅖ','ㅗ','ㅛ','ㅜ','ㅠ','ㅡ','ㅣ']
   .forEach(jamo=>{HANGUL_IMAGE[jamo]='/number-image/'+encodeURIComponent(jamo)+'.png';});
 const TTS_LANG={ko:'ko-KR',en:'en-US',ja:'ja-JP',zh:'zh-CN'};
 const UNSPEAKABLE_TEXT=new Set([
   '', '—', '-',
-  '손을 보여주세요','수어를 보여주세요','숫자를 보여주세요','카메라 시작 중...','카메라 오류',
-  'Show your hand','Please show a sign','Show a number','Starting camera...','Camera error',
-  '手を見せてください','数字を見せてください','カメラ起動中...','カメラエラー',
-  '请展示您的手','请展示手语','请展示数字','摄像头启动中...','摄像头错误'
+  '인식된 수어가 없습니다','손을 보여주세요','수어를 보여주세요','숫자를 보여주세요','카메라 시작 중...','카메라 오류',
+  'No sign recognized','Show your hand','Please show a sign','Show a sign','Show a number','Starting camera...','Camera error',
+  '認識された手話がありません','手を見せてください','手話を見せてください','数字を見せてください','カメラ起動中...','カメラエラー',
+  '未识别到手语','请展示您的手','请展示手语','请展示数字','摄像头启动中...','摄像头错误'
 ]);
 
 function isSpeakableText(text){
@@ -928,88 +1117,339 @@ function speakCurrentResult(){
   utter.pitch=1;
   window.speechSynthesis.speak(utter);
 }
+
 const UI_TEXT={
   ko:{
-    appTitle:'◆ 실시간 <b style="color:#fbbf24">수어</b> 번역 자막 시스템',
-    tabs:['🇰🇷 한국어','🇺🇸 ENG','🇯🇵 JPN','🇨🇳 CHN'],
-    cppOn:'✅ C++ 카메라 서버 연결됨! (고속 처리 중)',
-    cppOff:'⏳ C++ 카메라 서버 대기 중...',
-    refTitle:'학습된 수어 이미지',
+    appTitle:'실시간 수어 번역 자막 시스템',
+    appSub:'카메라로 수어를 인식하고, 자연어로 번역해 실시간 자막과 음성으로 제공합니다.',
+    langLabel:'언어 선택', modeLabel:'인식 모드',
+    tabs:['한국어','ENG','JPN','CHN'],
+    cppOn:'C++ 카메라 서버 연결됨 (고속 처리 중)',
+    cppOff:'C++ 카메라 서버 대기 중... (camera_server 실행 시 자동 연결)',
+    refTitle:'학습된 수어 (참고)',
     refGuide:'수어를 보여주세요',
-    camTitle:'📷 라이브 캠',
+    camTitle:'라이브 캠',
     cameraStarting:'카메라 시작 중...',
     cameraError:'카메라 오류',
     confidence:'정확도',
-    resultTitle:'분석결과',
-    historyTitle:'최근 인식',
-    recordLabel:'기록',
-    subtitleLabel:'실시간 번역 자막 →',
-    gestureMode:'제스처 모드',
-    numberMode:'숫자 모드',
-    hangulMode:'한글 모드',
-    speakButton:'🔊 읽기',
+    resultTitle:'번역 결과',
+    historyTitle:'최근 인식 기록',
+    emptyHistory:'아직 인식 기록이 없습니다',
+    histTime:'시간', histResult:'인식 결과', histConf:'정확도',
+    practiceMode:'체험 모드',
+    gestureMode:'제스처 모드', numberMode:'숫자 모드', hangulMode:'한글 모드',
+    speakButton:'읽기',
+    pause:'일시정지', resume:'재생',
   },
   en:{
-    appTitle:'◆ Real-time <b style="color:#fbbf24">Sign Language</b> Translation Subtitle System',
-    tabs:['🇰🇷 KOR','🇺🇸 English','🇯🇵 JPN','🇨🇳 CHN'],
-    cppOn:'✅ C++ camera server connected! (high-speed processing)',
-    cppOff:'⏳ Waiting for C++ camera server...',
-    refTitle:'Learned sign image',
-    refGuide:'Please show a sign',
-    camTitle:'📷 Live Cam',
+    appTitle:'Real-time Sign Language Translation Subtitle System',
+    appSub:'Recognizes sign language through your camera and delivers real-time subtitles and voice.',
+    langLabel:'Language', modeLabel:'Mode',
+    tabs:['KOR','ENG','JPN','CHN'],
+    cppOn:'C++ camera server connected (high-speed processing)',
+    cppOff:'Waiting for C++ camera server...',
+    refTitle:'Learned sign (reference)',
+    refGuide:'Show a sign',
+    camTitle:'Live Cam',
     cameraStarting:'Starting camera...',
     cameraError:'Camera error',
     confidence:'Confidence',
-    resultTitle:'Analysis Result',
-    historyTitle:'Recent Recognition',
-    recordLabel:'History',
-    subtitleLabel:'Real-time Translation Subtitle →',
-    gestureMode:'Gesture Mode',
-    numberMode:'Number Mode',
-    hangulMode:'Hangul Mode',
-    speakButton:'🔊 Speak',
+    resultTitle:'Translation Result',
+    historyTitle:'Recent Recognitions',
+    emptyHistory:'No recognition history yet',
+    histTime:'Time', histResult:'Result', histConf:'Confidence',
+    practiceMode:'Try-It Mode',
+    gestureMode:'Gesture Mode', numberMode:'Number Mode', hangulMode:'Hangul Mode',
+    speakButton:'Speak',
+    pause:'Pause', resume:'Resume',
   },
   ja:{
-    appTitle:'◆ リアルタイム<b style="color:#fbbf24">手話</b>翻訳字幕システム',
-    tabs:['🇰🇷 韓国語','🇺🇸 英語','🇯🇵 日本語','🇨🇳 中国語'],
-    cppOn:'✅ C++カメラサーバー接続済み！（高速処理中）',
-    cppOff:'⏳ C++カメラサーバー待機中...',
-    refTitle:'学習済み手話画像',
+    appTitle:'リアルタイム手話翻訳字幕システム',
+    appSub:'カメラで手話を認識し、翻訳してリアルタイムの字幕と音声で提供します。',
+    langLabel:'言語選択', modeLabel:'認識モード',
+    tabs:['韓国語','英語','日本語','中国語'],
+    cppOn:'C++カメラサーバー接続済み（高速処理中）',
+    cppOff:'C++カメラサーバー待機中...',
+    refTitle:'学習済み手話（参考）',
     refGuide:'手話を見せてください',
-    camTitle:'📷 ライブカメラ',
+    camTitle:'ライブカメラ',
     cameraStarting:'カメラ起動中...',
     cameraError:'カメラエラー',
     confidence:'信頼度',
-    resultTitle:'分析結果',
-    historyTitle:'最近の認識',
-    recordLabel:'履歴',
-    subtitleLabel:'リアルタイム翻訳字幕 →',
-    gestureMode:'ジェスチャーモード',
-    numberMode:'数字モード',
-    hangulMode:'ハングルモード',
-    speakButton:'🔊 読み上げ',
+    resultTitle:'翻訳結果',
+    historyTitle:'最近の認識履歴',
+    emptyHistory:'認識履歴はまだありません',
+    histTime:'時刻', histResult:'認識結果', histConf:'信頼度',
+    practiceMode:'体験モード',
+    gestureMode:'ジェスチャーモード', numberMode:'数字モード', hangulMode:'ハングルモード',
+    speakButton:'読み上げ',
+    pause:'一時停止', resume:'再生',
   },
   zh:{
-    appTitle:'◆ 实时<b style="color:#fbbf24">手语</b>翻译字幕系统',
-    tabs:['🇰🇷 韩语','🇺🇸 英语','🇯🇵 日语','🇨🇳 中文'],
-    cppOn:'✅ C++ 摄像头服务器已连接！（高速处理中）',
-    cppOff:'⏳ 正在等待 C++ 摄像头服务器...',
-    refTitle:'已学习的手语图像',
+    appTitle:'实时手语翻译字幕系统',
+    appSub:'通过摄像头识别手语，翻译后以实时字幕和语音呈现。',
+    langLabel:'语言选择', modeLabel:'识别模式',
+    tabs:['韩语','英语','日语','中文'],
+    cppOn:'C++ 摄像头服务器已连接（高速处理中）',
+    cppOff:'正在等待 C++ 摄像头服务器...',
+    refTitle:'已学习的手语（参考）',
     refGuide:'请展示手语',
-    camTitle:'📷 实时摄像头',
+    camTitle:'实时摄像头',
     cameraStarting:'摄像头启动中...',
     cameraError:'摄像头错误',
     confidence:'准确度',
-    resultTitle:'分析结果',
-    historyTitle:'最近识别',
-    recordLabel:'历史',
-    subtitleLabel:'实时翻译字幕 →',
-    gestureMode:'手势模式',
-    numberMode:'数字模式',
-    hangulMode:'韩文模式',
-    speakButton:'🔊 朗读',
+    resultTitle:'翻译结果',
+    historyTitle:'最近识别记录',
+    emptyHistory:'暂无识别记录',
+    histTime:'时间', histResult:'识别结果', histConf:'准确度',
+    practiceMode:'体验模式',
+    gestureMode:'手势模式', numberMode:'数字模式', hangulMode:'韩文模式',
+    speakButton:'朗读',
+    pause:'暂停', resume:'继续',
   }
 };
+
+// ── 학습된 수어 목록 ──────────────────────
+const GESTURE_KEYS=['Closed_Fist','Open_Palm','Pointing_Up','Thumb_Up','Thumb_Down','Victory','ILoveYou'];
+const GESTURE_NAMES={
+  ko:{Closed_Fist:'주먹',Open_Palm:'손바닥',Pointing_Up:'위로',Thumb_Up:'좋아요',Thumb_Down:'싫어요',Victory:'브이',ILoveYou:'사랑해요'},
+  en:{Closed_Fist:'Fist',Open_Palm:'Open Palm',Pointing_Up:'Point Up',Thumb_Up:'Good',Thumb_Down:'Bad',Victory:'Victory',ILoveYou:'I Love You'},
+  ja:{Closed_Fist:'拳',Open_Palm:'手のひら',Pointing_Up:'上',Thumb_Up:'いいね',Thumb_Down:'嫌い',Victory:'V',ILoveYou:'愛してる'},
+  zh:{Closed_Fist:'拳头',Open_Palm:'手掌',Pointing_Up:'向上',Thumb_Up:'好',Thumb_Down:'不好',Victory:'V',ILoveYou:'我爱你'}
+};
+const NUMBER_NAMES={
+  ko:['영','하나','둘','셋','넷','다섯','여섯','일곱','여덟','아홉'],
+  en:['zero','one','two','three','four','five','six','seven','eight','nine'],
+  ja:['零','一','二','三','四','五','六','七','八','九'],
+  zh:['零','一','二','三','四','五','六','七','八','九']
+};
+const CONSONANTS=['ㄱ','ㄴ','ㄷ','ㄹ','ㅁ','ㅂ','ㅅ','ㅇ','ㅈ','ㅊ','ㅋ','ㅌ','ㅍ','ㅎ'];
+const VOWELS=['ㅏ','ㅐ','ㅑ','ㅒ','ㅓ','ㅕ','ㅖ','ㅗ','ㅛ','ㅜ','ㅠ','ㅡ','ㅣ'];
+const HANGUL_COMMANDS=[
+  {key:'reset',emoji:'🖐️🖐️'},
+  {key:'combine',emoji:'✊✊'},
+  {key:'undo',emoji:'🖐️✊'}
+];
+const GALLERY_TEXT={
+  ko:{title:'학습된 수어 목록',hint:'목록의 수어를 따라 해 보세요.<br>인식된 수어는 노란색으로 표시됩니다.',
+      grpGesture:'기본 제스처',grpNumber:'숫자',grpConsonant:'자음',grpVowel:'모음',grpCommand:'양손 명령',
+      cmd:{reset:['초기화','두 손 모두 펴기'],combine:['조합','두 손 모두 쥐기'],undo:['되돌리기','왼손 펴기 + 오른손 쥐기']}},
+  en:{title:'Learned Signs',hint:'Try the signs in the list.<br>The recognized sign is highlighted in yellow.',
+      grpGesture:'Basic gestures',grpNumber:'Numbers',grpConsonant:'Consonants',grpVowel:'Vowels',grpCommand:'Commands',
+      cmd:{reset:['Reset','Open both hands'],combine:['Combine','Close both fists'],undo:['Undo','Open left hand + close right fist']}},
+  ja:{title:'学習済み手話一覧',hint:'リストの手話をまねしてみましょう。<br>認識された手話は黄色で表示されます。',
+      grpGesture:'基本ジェスチャー',grpNumber:'数字',grpConsonant:'子音',grpVowel:'母音',grpCommand:'両手コマンド',
+      cmd:{reset:['初期化','両手を開く'],combine:['組み合わせ','両手を握る'],undo:['元に戻す','左手を開く＋右手を握る']}},
+  zh:{title:'已学习手语列表',hint:'请模仿列表中的手语。<br>识别到的手语会以黄色高亮显示。',
+      grpGesture:'基本手势',grpNumber:'数字',grpConsonant:'辅音',grpVowel:'元音',grpCommand:'双手指令',
+      cmd:{reset:['重置','双手张开'],combine:['组合','双手握拳'],undo:['撤销','左手张开 + 右手握拳']}}
+};
+// ── 체험 모드: 말을 고르면 수어를 순서대로 보여주고 진행 상황을 표시한다 ──
+let practiceOn=false, practicePhrase=null, practiceKey='', lastD=null;
+const PRACTICE_PHRASES=[
+  {text:'반갑습니다',jamo:'ㅂㅏㄴㄱㅏㅂㅅㅡㅂㄴㅣㄷㅏ'},
+  {text:'사랑합니다',jamo:'ㅅㅏㄹㅏㅇㅎㅏㅂㄴㅣㄷㅏ'},
+  {text:'고맙습니다',jamo:'ㄱㅗㅁㅏㅂㅅㅡㅂㄴㅣㄷㅏ'},
+  {text:'미안합니다',jamo:'ㅁㅣㅇㅏㄴㅎㅏㅂㄴㅣㄷㅏ'}
+];
+const PRACTICE_TEXT={
+  ko:{hint:'체험하고 싶은 문장을 선택한 뒤 수어를 따라 해 보세요.',choose:'체험할 문장을 선택하세요',next:'다음 수어',
+      combine:'두 손을 모두 쥐어 글자를 조합하세요',wrong:'다른 수어로 인식되었습니다. 다음 수어를 다시 해 보세요.',done:'완성되었습니다!'},
+  en:{hint:'Pick a sentence you want to try, then follow the signs one by one.',choose:'Pick a sentence to try',next:'Next sign',
+      combine:'Close both fists to combine the letters',wrong:'A different sign was detected. Please try the next sign again.',done:'Done!'},
+  ja:{hint:'体験したい文を選んで、手話をまねしてみましょう。',choose:'体験する文を選んでください',next:'次の手話',
+      combine:'両手を握って文字を組み合わせてください',wrong:'別の手話として認識されました。次の手話をもう一度お試しください。',done:'完成しました！'},
+  zh:{hint:'选择想体验的句子，然后模仿手语。',choose:'请选择要体验的句子',next:'下一个手语',
+      combine:'双手握拳以组合文字',wrong:'识别为其他手语，请再做一次下一个手语。',done:'完成！'}
+};
+
+function practiceJamo(){
+  return practicePhrase ? practicePhrase.jamo.split('') : [];
+}
+
+async function choosePractice(i){
+  practicePhrase=PRACTICE_PHRASES[i];
+  practiceKey='';
+  try{ await fetch('/reset-hangul',{method:'POST'}); }catch(e){}
+  lastD=null;
+  renderPractice();
+}
+
+// 체험 모드는 너그럽게 진행한다: 잘못 인식된 자모는 무시하고, 기다리는 자모가 나오면 바로 넘어간다
+let practiceSyncing=false, practiceNoticeUntil=0;
+
+function practiceClean(buf){
+  const target=practiceJamo();
+  let m=0;
+  for(const j of buf){ if(m<target.length && j===target[m]) m++; }
+  return target.slice(0,m);
+}
+
+async function practiceSync(buf){
+  const cleaned=practiceClean(buf);
+  if(cleaned.length===buf.length && cleaned.every((j,i)=>j===buf[i])) return;
+  if(practiceSyncing) return;
+  practiceSyncing=true;
+  try{
+    await fetch('/practice-sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jamo:cleaned})});
+    if(cleaned.length<buf.length) practiceNoticeUntil=Date.now()+2500;
+  }catch(e){}
+  practiceSyncing=false;
+}
+
+function practiceState(d){
+  const target=practiceJamo();
+  const buf=(d && d.jamo_buffer) ? d.jamo_buffer : [];
+  const matched=practiceClean(buf).length;
+  const wrong=Date.now()<practiceNoticeUntil;
+  const full=target.length>0 && matched===target.length;
+  const done=!!(d && practicePhrase && buf.length===0 && d.hangul===practicePhrase.text);
+  return {matched,wrong,full,done};
+}
+
+function renderPractice(){
+  const card=document.getElementById('practice-card');
+  card.style.display=practiceOn ? 'block' : 'none';
+  if(!practiceOn) return;
+  const d=lastD;
+  const t=PRACTICE_TEXT[activeLang] || PRACTICE_TEXT.ko;
+  const chips=PRACTICE_PHRASES.map((p,i)=>
+    `<button class="pr-chip${practicePhrase===p?' active':''}" onclick="choosePractice(${i})">${p.text}</button>`).join('');
+  let stage=`<div class="pr-msg">${t.choose}</div>`;
+  if(practicePhrase){
+    const st=practiceState(d);
+    const target=practiceJamo();
+    const tiles=target.map((j,i)=>{
+      let cls='pending';
+      if(st.done || i<st.matched) cls='done';
+      else if(i===st.matched) cls=st.wrong ? 'wrong' : 'current';
+      return `<div class="pr-step ${cls}"><div class="pr-img"><img src="${HANGUL_IMAGE[j]}" alt="${j}"></div><div class="pr-name">${j}</div></div>`;
+    }).join('');
+    const combineName=(GALLERY_TEXT[activeLang] || GALLERY_TEXT.ko).cmd.combine[0];
+    const combineCls=st.done ? 'done' : (st.full ? 'current' : 'pending');
+    const combineTile=`<div class="pr-step pr-combine ${combineCls}"><div class="pr-img pr-pair">${HANGUL_COMMANDS[1].emoji}</div><div class="pr-name">${combineName}</div></div>`;
+    let msg;
+    if(st.done) msg=`${t.done} ${practicePhrase.text}`;
+    else if(st.wrong) msg=t.wrong;
+    else if(st.full) msg=t.combine;
+    else msg=`${t.next}: ${target[st.matched]}`;
+    const msgCls=st.done ? ' ok' : (st.wrong ? ' bad' : '');
+    // 지금 해야 할 수어를 크게 보여준다
+    let bigVisual, bigName, bigCls;
+    if(st.done){
+      bigVisual='<span class="big-mark">&#10003;</span>'; bigName=practicePhrase.text; bigCls='done';
+    } else if(st.full){
+      bigVisual=`<span class="big-pair">${HANGUL_COMMANDS[1].emoji}</span>`; bigName=combineName; bigCls='';
+    } else {
+      const cur=target[st.matched];
+      bigVisual=`<img src="${HANGUL_IMAGE[cur]}" alt="${cur}">`;
+      bigName=`${cur}  ${st.matched+1}/${target.length}`;
+      bigCls=st.wrong ? 'wrong' : '';
+    }
+    const big=`<div class="pr-big ${bigCls}"><div class="pr-big-img">${bigVisual}</div><div class="pr-big-name">${bigName}</div></div>`;
+    stage=`${big}<div class="pr-info"><div class="pr-target">${practicePhrase.text}</div><div class="pr-steps">${tiles}<div class="pr-arrow">&rarr;</div>${combineTile}</div><div class="pr-msg${msgCls}">${msg}</div></div>`;
+  }
+  card.querySelector('.pr-hint').textContent=t.hint;
+  card.querySelector('.pr-chips').innerHTML=chips;
+  card.querySelector('.pr-stage').innerHTML=stage;
+}
+
+function updatePractice(d){
+  lastD=d;
+  if(!practiceOn || !practicePhrase) return;
+  practiceSync((d && d.jamo_buffer) ? d.jamo_buffer : []);
+  const st=practiceState(d);
+  const key=`${st.matched}|${st.wrong}|${st.full}|${st.done}`;
+  if(key===practiceKey) return;
+  practiceKey=key;
+  renderPractice();
+}
+
+let galleryActiveKey='';
+let hangulTab='consonant';
+
+function setHangulTab(tab){
+  hangulTab=tab;
+  renderGallery();
+  const box=document.querySelector('.gallery-inner');
+  if(box) box.scrollTop=0;
+}
+
+function galleryGroups(){
+  const g=GALLERY_TEXT[activeLang] || GALLERY_TEXT.ko;
+  if(recognitionMode==='number'){
+    const words=NUMBER_NAMES[activeLang] || NUMBER_NAMES.ko;
+    return [{title:g.grpNumber,items:words.map((w,i)=>({key:String(i),img:NUMBER_IMAGE[String(i)],name:i+' · '+w}))}];
+  }
+  if(recognitionMode==='hangul'){
+    const tabs={
+      consonant:{title:g.grpConsonant,items:CONSONANTS.map(j=>({key:j,img:HANGUL_IMAGE[j],name:j}))},
+      vowel:{title:g.grpVowel,items:VOWELS.map(j=>({key:j,img:HANGUL_IMAGE[j],name:j}))},
+      command:{title:g.grpCommand,items:HANGUL_COMMANDS.map(c=>({key:'cmd:'+c.key,emoji:c.emoji,pair:true,name:g.cmd[c.key][0],desc:g.cmd[c.key][1]}))}
+    };
+    return [tabs[hangulTab] || tabs.consonant];
+  }
+  const names=GESTURE_NAMES[activeLang] || GESTURE_NAMES.ko;
+  return [{title:g.grpGesture,items:GESTURE_KEYS.map(k=>({key:k,emoji:GESTURE_EMOJI[k],name:names[k]}))}];
+}
+
+function renderGallery(){
+  const g=GALLERY_TEXT[activeLang] || GALLERY_TEXT.ko;
+  document.getElementById('gallery-title').textContent=g.title;
+  document.getElementById('gallery-hint').innerHTML=g.hint;
+  const isHangul=recognitionMode==='hangul';
+  document.getElementById('gallery-tabs').innerHTML=isHangul
+    ? [['consonant',g.grpConsonant],['vowel',g.grpVowel],['command',g.grpCommand]].map(([k,label])=>
+        `<button class="g-tab${k===hangulTab?' active':''}" onclick="setHangulTab('${k}')">${label}</button>`).join('')
+    : '';
+  document.getElementById('gallery-body').innerHTML=galleryGroups().map(grp=>{
+    const tiles=grp.items.map(it=>{
+      const visual=it.img ? `<img src="${it.img}" alt="${it.name}">` : (it.pair ? `<span class="pair">${it.emoji}</span>` : it.emoji);
+      const desc=it.desc ? `<div class="g-desc">${it.desc}</div>` : '';
+      const active=it.key===galleryActiveKey ? ' active' : '';
+      return `<div class="g-item${active}" data-key="${it.key}"><div class="g-img">${visual}</div><div class="g-name">${it.name}</div>${desc}</div>`;
+    }).join('');
+    const heading=isHangul ? '' : `<div class="g-group-title">${grp.title}</div>`;
+    return `${heading}<div class="g-grid">${tiles}</div>`;
+  }).join('');
+}
+
+function updateGalleryActive(d){
+  let key='';
+  if((d.conf||0)>0){
+    if(recognitionMode==='gesture') key=(d.gesture && d.gesture!=='None') ? d.gesture : '';
+    else if(recognitionMode==='number') key=String(d.num||'');
+    else key=String(d.hangul||'');
+  }
+  // 한글 모드의 양손 명령은 서버가 보내는 안내 이미지 경로로 구분한다
+  const cmdImage=String(d.hangul_reference_image||'');
+  if(recognitionMode==='hangul' && cmdImage){
+    if(cmdImage.includes('양손보')) key='cmd:reset';
+    else if(cmdImage.includes('양손주')) key='cmd:combine';
+    else if(cmdImage.includes('한손주')) key='cmd:undo';
+  }
+  if(key===galleryActiveKey) return;
+  galleryActiveKey=key;
+  // 인식된 글자가 다른 탭에 있으면 그 탭으로 자동 전환한다
+  if(recognitionMode==='hangul' && key){
+    const tab=key.startsWith('cmd:') ? 'command' : (VOWELS.includes(key) ? 'vowel' : (CONSONANTS.includes(key) ? 'consonant' : hangulTab));
+    if(tab!==hangulTab){ hangulTab=tab; renderGallery(); }
+  }
+  let activeEl=null;
+  document.querySelectorAll('.g-item').forEach(el=>{
+    const on=el.dataset.key===key;
+    el.classList.toggle('active',on);
+    if(on) activeEl=el;
+  });
+  // 강조된 칸이 목록 밖에 있으면 목록 안에서만 스크롤해 보이게 한다
+  const box=document.querySelector('.gallery-inner');
+  if(activeEl && box){
+    const r=activeEl.getBoundingClientRect(), c=box.getBoundingClientRect();
+    if(r.top<c.top || r.bottom>c.bottom){
+      box.scrollTo({top:box.scrollTop+(r.top-c.top)-(c.height-r.height)/2,behavior:'smooth'});
+    }
+  }
+}
 
 function uiText(){
   return UI_TEXT[activeLang] || UI_TEXT.ko;
@@ -1017,32 +1457,41 @@ function uiText(){
 
 function updateUiText(){
   const t=uiText();
-  document.getElementById('app-title').innerHTML=t.appTitle;
-  ['ko','en','ja','zh'].forEach((lang,i)=>{
-    document.getElementById(`tab-${lang}`).textContent=t.tabs[i];
-  });
-  document.getElementById('ref-title').textContent=t.refTitle;
-  document.getElementById('ref-guide').textContent=t.refGuide;
-  document.getElementById('cam-title').textContent=t.camTitle;
-  document.getElementById('result-title').textContent=t.resultTitle;
-  document.getElementById('history-title').textContent=t.historyTitle;
-  document.getElementById('history-bar-label').textContent=t.recordLabel;
-  document.getElementById('subtitle-label').textContent=t.subtitleLabel;
-  document.getElementById('mode-gesture').textContent=t.gestureMode;
-  document.getElementById('mode-number').textContent=t.numberMode;
-  document.getElementById('mode-hangul').textContent=t.hangulMode;
-  document.getElementById('speak-btn').textContent=t.speakButton;
-  document.getElementById('conf-text').textContent=`${t.confidence} ${lastConf}%`;
+  const set=(id,text)=>{const el=document.getElementById(id); if(el) el.textContent=text;};
+  set('app-title',t.appTitle);
+  set('app-sub',t.appSub);
+  set('lang-label',t.langLabel);
+  set('mode-label',t.modeLabel);
+  ['ko','en','ja','zh'].forEach((lang,i)=>set(`tl-${lang}`,t.tabs[i]));
+  set('hh-time',t.histTime);
+  set('hh-result',t.histResult);
+  set('hh-conf',t.histConf);
+  set('cam-title',t.camTitle);
+  set('result-title',t.resultTitle);
+  set('history-title',t.historyTitle);
+  set('mode-gesture',t.gestureMode);
+  set('mode-number',t.numberMode);
+  set('mode-hangul',t.hangulMode);
+  set('mode-practice-label',t.practiceMode);
+  set('practice-title',t.practiceMode);
+  practiceKey='';
+  renderPractice();
+  set('speak-text',t.speakButton);
+  set('conf-label',t.confidence);
+  set('conf-text',`${lastConf}%`);
+  document.getElementById('btn-pause').title=paused ? t.resume : t.pause;
   document.getElementById('cpp-status').innerHTML=
-    `<span class="${lastCppConnected?'cpp-on':'cpp-off'}">${lastCppConnected?t.cppOn:t.cppOff}</span>`;
+    lastCppConnected ? `<span class="cpp-on">${t.cppOn}</span>` : '';
   const camStatus=document.getElementById('cam-status');
   if(camStatus && camStatus.style.display !== 'none'){
     camStatus.textContent=t.cameraStarting;
   }
+  renderGallery();
 }
 
 function setLang(lang){
   activeLang=lang;
+  document.documentElement.lang=({ko:'ko',en:'en',ja:'ja',zh:'zh-CN'})[lang] || 'ko';
   currentSpeechText='';
   updateSpeakButton(false);
   document.querySelectorAll('.lang-tab').forEach((t,i)=>t.classList.toggle('active',['ko','en','ja','zh'][i]===lang));
@@ -1050,13 +1499,28 @@ function setLang(lang){
 }
 
 function setMode(mode){
-  recognitionMode=mode;
+  // 체험 모드는 한글 인식을 그대로 쓰고, 그 위에 연습 진행 표시를 얹는다
+  practiceOn=(mode==='practice');
+  recognitionMode=practiceOn ? 'hangul' : mode;
   currentSpeechText='';
   updateSpeakButton(false);
   document.getElementById('mode-gesture').classList.toggle('active', mode==='gesture');
   document.getElementById('mode-number').classList.toggle('active', mode==='number');
   document.getElementById('mode-hangul').classList.toggle('active', mode==='hangul');
+  document.getElementById('mode-practice').classList.toggle('active', practiceOn);
   document.getElementById('sub-trans').textContent='';
+  galleryActiveKey='';
+  practiceKey='';
+  document.body.classList.toggle('practice-on', practiceOn);
+  updateUiText();
+}
+
+function togglePause(){
+  paused=!paused;
+  document.getElementById('icon-pause').style.display=paused?'none':'block';
+  document.getElementById('icon-play').style.display=paused?'block':'none';
+  const t=uiText();
+  document.getElementById('btn-pause').title=paused ? t.resume : t.pause;
 }
 
 async function startCamera(){
@@ -1073,10 +1537,11 @@ async function startCamera(){
 }
 
 async function processFrame(){
+  if(paused){setTimeout(processFrame,150);return;}
   if(processing){requestAnimationFrame(processFrame);return;}
   const video=document.getElementById('video');
   const canvas=document.getElementById('canvas');
-  
+
   let frameData = '';
   // C++ 서버가 없을 때만 브라우저 카메라 프레임을 보조 입력으로 전송
   if(!lastCppConnected && video.srcObject && video.readyState >= 2){
@@ -1084,7 +1549,7 @@ async function processFrame(){
     canvas.getContext('2d').drawImage(video,0,0,320,240);
     frameData=canvas.toDataURL('image/jpeg',0.5);
   }
-  
+
   processing=true;
   try{
     const r=await fetch('/process',{
@@ -1106,51 +1571,25 @@ async function processFrame(){
       camStatus.style.display='block';
     }
     document.getElementById('conf-fill').style.width=lastConf+'%';
-    document.getElementById('conf-text').textContent=uiText().confidence+' '+lastConf+'%';
+    document.getElementById('conf-text').textContent=lastConf+'%';
     document.getElementById('result-word').textContent=d.display||'—';
     const displayText=d.display||'';
     const canSpeak=lastConf>0 && isSpeakableText(displayText);
     currentSpeechText=canSpeak ? displayText : '';
     updateSpeakButton(canSpeak);
-    document.getElementById('sub-main').textContent=d.display||'—';
     document.getElementById('sub-trans').textContent=
-      d.trans_text ? `${d.trans_label}:${d.trans_text}` : '';
+      d.trans_text ? `${d.trans_label}: ${d.trans_text}` : '';
+    updateGalleryActive(d);
+    updatePractice(d);
 
     // C++ 연결 상태
     const cppEl=document.getElementById('cpp-status');
-    if(d.cpp_connected){
-      cppEl.innerHTML=`<span class="cpp-on">${uiText().cppOn}</span>`;
-    } else {
-      cppEl.innerHTML=`<span class="cpp-off">${uiText().cppOff}</span>`;
-    }
+    cppEl.innerHTML=d.cpp_connected ? `<span class="cpp-on">${uiText().cppOn}</span>` : '';
 
     if(!d.frame && d.error){
       processing=false;
       requestAnimationFrame(processFrame);
       return;
-    }
-
-    // 이모지 업데이트
-    const numKey=String(d.num || d.display || '');
-    const refEmoji=document.getElementById('ref-emoji');
-    if(recognitionMode==='hangul'){
-      const hangulKey=String((d.jamo_buffer || []).slice(-1)[0] || '');
-      const hangulImage=d.hangul_reference_image || HANGUL_IMAGE[hangulKey];
-      if((d.conf || 0) <= 0){
-        refEmoji.textContent='❌';
-      } else if(hangulImage){
-        const image=new Image();
-        image.src=hangulImage;
-        image.alt='hangul '+hangulKey;
-        image.onerror=()=>{refEmoji.textContent=hangulKey || '❌';};
-        refEmoji.replaceChildren(image);
-      } else {
-        refEmoji.textContent=hangulKey || '❌';
-      }
-    } else if(NUMBER_IMAGE[numKey]){
-      refEmoji.innerHTML=`<img src="${NUMBER_IMAGE[numKey]}" alt="number ${numKey}">`;
-    } else {
-      refEmoji.textContent=GESTURE_EMOJI[d.gesture] || '🤟';
     }
 
     const historyItems=d.history || [];
@@ -1159,18 +1598,12 @@ async function processFrame(){
       if(recognitionMode==='number') return h.kind==='number';
       return h.kind==='gesture';
     });
-    document.getElementById('history-list').innerHTML=
-      visibleHistoryItems.slice(0,12).map(h=>{
-        const image=h.image ? `<img class="history-command-image" src="${h.image}" alt="${h.text}" onerror="this.remove()">` : '';
-        return `<span class="history-item"><span class="history-time">${h.time}</span>${image}${h.text}</span>`;
-      }).join('');
-
-    document.getElementById('mini-history').innerHTML=
-      visibleHistoryItems.slice(0,5).map(h=>
-        `<div style="font-size:12px;color:#666;display:flex;justify-content:space-between">
-          <span>${h.text}</span><span style="color:#444">${h.time}</span>
-        </div>`
-      ).join('');
+    const rows=visibleHistoryItems.slice(0,10).map(h=>{
+      const image='';
+      const conf=(h.conf===null || h.conf===undefined) ? '' : `<span class="history-conf">${h.conf}%</span>`;
+      return `<div class="history-row"><span class="history-time">${h.time}</span><span class="history-text">${image}${h.text}</span>${conf}</div>`;
+    }).join('');
+    document.getElementById('history-rows').innerHTML=rows || `<div class="history-empty">${uiText().emptyHistory}</div>`;
   }catch(e){console.error(e);}
   processing=false;
   requestAnimationFrame(processFrame);
