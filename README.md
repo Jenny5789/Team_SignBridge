@@ -6,13 +6,15 @@ MediaPipe·PyTorch·C++ OpenCV·Flask를 적용한 **실시간 수어 인식 웹
 
 **팀 4인 프로젝트 · 기간 2026.05 ~ 2026.06**
 
+원본 저장소: [eunno-kr/Team_SignBridge](https://github.com/eunno-kr/Team_SignBridge)
+
 <br>
 
 <img src="docs/readme/signbridge_hangul.png" alt="SignBridge 한글 모드 실행 화면" width="88%">
 
 <br>
 
-`MediaPipe` · `PyTorch (LSTM · BiLSTM)` · `C++ OpenCV` · `Flask` · `Docker`
+`MediaPipe` · `PyTorch (LSTM)` · `C++ OpenCV` · `Flask` · `Docker`
 
 </div>
 
@@ -85,7 +87,7 @@ C++ OpenCV 카메라 모듈 ─ 프레임 캡처 · JPEG 인코딩
 Python Flask 서버
    ├─ MediaPipe ─ 손 랜드마크 21개 + 기본 제스처 8종
    ├─ 제스처 모드 ─ MediaPipe Gesture Recognizer
-   ├─ 숫자 모드 ─ BiLSTM (mynum_model.pth)
+   ├─ 숫자 모드 ─ LSTM (mynum_model.pth)
    └─ 한글 모드 ─ 자모 인식 모델 + 양손 명령
    │
    ▼
@@ -119,7 +121,7 @@ Python Flask 서버
 | 모델 | 대상 | 비고 |
 |---|---|---|
 | MediaPipe Gesture Recognizer | 기본 제스처 8종 | Google 사전 학습 모델 |
-| BiLSTM 3층 (hidden 256) | 숫자 수어 | 직접 촬영 데이터 |
+| LSTM 2층 (128 → 64) | 숫자 수어 | 직접 촬영 데이터, 방향 벡터 40 + 관절 각도 15 = 55차원 |
 | 자모 인식 모델 | 한글 자음 · 모음 | 방향 벡터 60 + 관절 각도 15 = 75차원 |
 | LSTM 2층 (128 → 64) | 단어 수어 (동생 · 부상) | AI Hub 키포인트, 초기 버전 |
 
@@ -152,11 +154,12 @@ Python Flask 서버
 ```bash
 pip install -r requirements.txt
 python app_with_cpp.py          # Flask 서버 → http://localhost:7860
-camera_server.exe               # 새 터미널, C++ 카메라 모듈
+camera_server.exe               # 새 터미널, C++ 카메라 모듈 (빌드 후 실행)
 ```
 
-- 코드 안의 모델 · 이미지 경로를 실행 환경에 맞게 수정 필요
-- 한글 자모 모델 파일 별도 필요
+- 모델 · 이미지 경로는 `app_with_cpp.py` 위치 기준 상대 경로 (`model/`, `image/`)
+- 한글 자모 모델: `model/kor_model_signbridge.pth`
+- `camera_server.cpp`는 OpenCV(core · imgcodecs · imgproc · videoio)와 Winsock(`ws2_32`) 링크 필요, 실행 파일은 저장소에 포함하지 않음
 
 | 항목 | 내용 |
 |---|---|
