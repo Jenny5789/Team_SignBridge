@@ -67,12 +67,6 @@ MediaPipe·PyTorch·C++ OpenCV·Flask를 적용한 **실시간 수어 인식 웹
 </tr>
 </table>
 
-### 2-1. 직접 촬영한 학습 데이터
-
-<p align="center">
-  <img src="docs/readme/signbridge_dataset_sample.png" alt="직접 촬영한 한글 자음 수어 영상 일부" width="55%">
-</p>
-
 ---
 
 ## 3. 서비스 구조
