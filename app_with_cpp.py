@@ -676,6 +676,12 @@ def process():
                         probs_h = torch.softmax(hangul_model(seq_h), dim=1)[0]
                     h_idx = probs_h.argmax().item()
                     h_conf = float(probs_h[h_idx])
+                    if os.environ.get("HANGUL_DEBUG"):
+                        top3 = torch.topk(probs_h, 3)
+                        print("[HANGUL_DEBUG] " + "  ".join(
+                            f"{HANGUL_CLASSES[i]} {p*100:.0f}%"
+                            for p, i in zip(top3.values.tolist(), top3.indices.tolist())
+                        ), flush=True)
                     if h_conf >= 0.60:
                         state["hangul_buffer"].append(HANGUL_CLASSES[h_idx])
                     else:
@@ -763,6 +769,16 @@ def status():
 def number_image(filename):
     return send_from_directory(IMAGE_DIR, filename)
 
+DEMO_VIDEO_DIR = os.path.join(ROOT_DIR, "demo")
+
+@app.route('/demo-video')
+def demo_video():
+    """웹캠이 없을 때 보여줄 데모 영상. demo/demo.mp4 (또는 demo.webm)를 넣어두면 재생된다."""
+    for name in ("demo.mp4", "demo.webm"):
+        if os.path.isfile(os.path.join(DEMO_VIDEO_DIR, name)):
+            return send_from_directory(DEMO_VIDEO_DIR, name, conditional=True)
+    return ("", 404)
+
 @app.route('/reset-hangul', methods=['POST'])
 def reset_hangul():
     """체험 모드에서 새 연습을 시작할 때 한글 입력 상태를 비운다."""
@@ -812,6 +828,45 @@ HTML = """<!DOCTYPE html>
 
   .header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:clamp(8px,2vh,20px) 0 clamp(6px,1.6vh,16px)}
   .brand{display:flex;align-items:center;gap:22px;min-width:0}
+  .demo-badge{flex:none;padding:6px 16px;border-radius:999px;background:#14352a;color:var(--amber);font-size:14px;font-weight:800;letter-spacing:-.2px}
+  .cam-gate{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(255,253,247,.96);backdrop-filter:blur(6px)}
+  .cam-gate.hidden{display:none}
+  body.rec .demo-badge,body.rec .cam-gate-badge,body.rec .demo-watch{display:none}
+  .header-actions{display:flex;align-items:center;gap:10px;flex:none}
+  .demo-watch{display:inline-flex;align-items:center;gap:6px;padding:6px 16px;border-radius:999px;border:1px solid var(--amber);background:#fff;color:var(--ink);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+  .demo-watch svg{color:var(--amber-dark)}
+  .demo-watch:hover{background:#fde58a}
+  .demo-modal{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(20,53,42,.72)}
+  .demo-modal.hidden{display:none}
+  .demo-modal-card{position:relative;width:min(960px,100%);border-radius:18px;background:#14352a;padding:10px;box-shadow:0 16px 60px rgba(0,0,0,.4)}
+  .demo-modal-card video{width:100%;max-height:78vh;border-radius:12px;display:block;background:#000}
+  .demo-modal-card.missing video{display:none}
+  .demo-modal-card.missing .cam-gate-missing{display:block}
+  .demo-modal-x{position:absolute;top:-14px;right:-14px;width:34px;height:34px;border-radius:50%;border:0;background:var(--amber);color:var(--ink);font-size:22px;font-weight:800;line-height:1;cursor:pointer}
+  .cam-gate-card{max-width:460px;width:100%;text-align:center;border:1px solid var(--cream-line);border-radius:24px;background:#fffbea;padding:32px 28px;box-shadow:0 12px 40px rgba(20,53,42,.12)}
+  .cam-gate-badge{display:inline-block;padding:5px 16px;border-radius:999px;background:#14352a;color:var(--amber);font-size:14px;font-weight:800}
+  .cam-gate-icon{display:block;margin:18px auto 8px;color:var(--amber-dark)}
+  .cam-gate-title{font-size:24px;font-weight:800;margin-top:4px}
+  .cam-gate-body{font-size:15px;line-height:1.7;color:var(--muted);margin-top:10px}
+  .cam-gate-body b{color:var(--ink)}
+  .cam-gate-body b.gate-demo-link{cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--amber-dark)}
+  .cam-gate-body b.gate-demo-link:hover{color:var(--amber-dark)}
+  .cam-gate-btn{margin-top:22px;padding:12px 26px;border-radius:999px;border:0;background:var(--amber);color:var(--ink);font:inherit;font-size:16px;font-weight:800;cursor:pointer}
+  .cam-gate-btn:hover{background:var(--amber-dark)}
+  .cam-gate-link{display:none}
+  .cam-gate-card.nocam .cam-gate-link{display:inline-block}
+  .cam-gate-demo-link{display:inline-block;margin-top:12px;font-weight:700;color:var(--ink)}
+  .cam-gate-card.nocam .cam-gate-demo-link{display:none}
+  .cam-gate-missing{display:none;padding:28px 12px;border-radius:14px;background:#fff;border:1px dashed var(--line);color:var(--muted);font-size:14px}
+  .cam-status-wrap{display:flex;flex-direction:column;align-items:center}
+  .cam-status-wrap .cam-status{padding:40px 40px 14px}
+  .cam-demo-link{padding:7px 18px;border-radius:999px;border:0;background:var(--amber);color:var(--ink);font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+  .cam-demo-link:hover{background:var(--amber-dark)}
+  .cam-status-wrap .cam-demo-link{display:none}
+  .cam-status-wrap.nocam .cam-demo-link{display:block}
+  .cam-status-wrap.nocam .cam-status{display:none !important}
+  body.rec .cam-status-wrap .cam-demo-link{display:none !important}
+  .cam-gate-link{margin-top:12px;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
   .logo{font-size:clamp(22px,2.4vw,30px);font-weight:800;letter-spacing:-.5px;color:var(--ink);white-space:nowrap}
   .logo span{color:var(--amber-dark)}
   .brand-divider{width:1px;height:clamp(36px,5vh,52px);background:var(--line)}
@@ -911,6 +966,10 @@ HTML = """<!DOCTYPE html>
   .pr-chips{display:flex;flex-wrap:wrap;gap:8px}
   .pr-chip{padding:6px 16px;border-radius:999px;border:1px solid var(--line);background:#fff;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
   .pr-chip:hover{border-color:var(--amber)}
+  .pr-skip-row{display:flex;align-items:center;gap:10px}
+  .pr-skip-hint{font-size:12px;color:var(--muted)}
+  .pr-skip{padding:4px 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font:inherit;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer}
+  .pr-skip:hover{border-color:var(--amber);color:var(--ink)}
   .pr-chip.active{background:#fde58a;border-color:var(--amber)}
   .pr-stage{margin-top:8px;display:flex;align-items:center;gap:18px}
   .pr-info{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -963,6 +1022,10 @@ HTML = """<!DOCTYPE html>
         <div class="header-sub" id="app-sub">카메라로 수어를 인식하고, 자연어로 번역해 실시간 자막과 음성으로 제공합니다.</div>
       </div>
     </div>
+    <div class="header-actions">
+      <button class="demo-watch" id="demo-watch" onclick="openDemo()"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg><span id="demo-watch-label">데모 영상 보기</span></button>
+      <div class="demo-badge" id="demo-badge">데모 버전입니다</div>
+    </div>
   </div>
 
   <div class="controls">
@@ -993,8 +1056,6 @@ HTML = """<!DOCTYPE html>
       </div>
       <span class="pr-sep">|</span>
       <div class="pr-chips"></div>
-      <span class="pr-sep">|</span>
-      <div class="pr-hint"></div>
     </div>
     <div class="pr-stage"></div>
   </div>
@@ -1002,7 +1063,10 @@ HTML = """<!DOCTYPE html>
   <div class="row-top">
     <div class="cam-card" id="cam-card">
       <img id="processed-frame" src="" style="display:none">
-      <div class="cam-status" id="cam-status">카메라 시작 중...</div>
+      <div class="cam-status-wrap" id="cam-status-wrap">
+        <div class="cam-status" id="cam-status">카메라 시작 중...</div>
+        <button class="cam-demo-link" id="cam-demo-link" onclick="openDemo()">데모 영상 보기</button>
+      </div>
       <div class="cam-top">
       <div class="live-badge"><div class="live-dot"></div>LIVE</div>
       <div class="cam-label">
@@ -1060,6 +1124,24 @@ HTML = """<!DOCTYPE html>
   </div>
 </div>
 
+<div class="cam-gate" id="cam-gate">
+  <div class="cam-gate-card">
+    <div class="cam-gate-badge" id="gate-badge">데모 버전입니다</div>
+    <svg class="cam-gate-icon" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+    <div class="cam-gate-title" id="gate-title">웹캠이 필요합니다</div>
+    <div class="cam-gate-body" id="gate-body"></div>
+    <button class="cam-gate-btn" id="gate-btn" onclick="gateAction()">웹캠 연결하고 시작하기</button>
+    <div><button class="cam-gate-link cam-gate-demo-link" id="gate-demo-btn" onclick="goDemo()">데모 영상 보기</button></div>
+    <div><button class="cam-gate-link" id="gate-close" onclick="closeGate()"></button></div>
+  </div>
+</div>
+<div class="demo-modal hidden" id="demo-modal" onclick="if(event.target===this)closeDemo()">
+  <div class="demo-modal-card">
+    <button class="demo-modal-x" onclick="closeDemo()" aria-label="close">&times;</button>
+    <video id="demo-modal-video" controls playsinline preload="auto"></video>
+    <div class="cam-gate-missing" id="demo-modal-missing"></div>
+  </div>
+</div>
 <video id="video" style="display:none" autoplay playsinline></video>
 <canvas id="canvas" style="display:none"></canvas>
 
@@ -1130,6 +1212,16 @@ const UI_TEXT={
     refGuide:'수어를 보여주세요',
     camTitle:'라이브 캠',
     cameraStarting:'카메라 시작 중...',
+    demoBadge:'데모 버전입니다',
+    demoWatch:'데모 영상 보기',
+    gateTitle:'웹캠이 필요합니다',
+    gateBody:'이 데모는 웹캠으로 손동작을 인식합니다.<br>웹캠을 연결한 뒤, 브라우저에서 카메라 사용을 <b>허용</b>해 주세요.',
+    gateBtn:'웹캠 연결하고 시작하기',
+    noCamTitle:'웹캠을 찾을 수 없습니다',
+    noCamBody:'웹캠을 연결하면 직접 체험해 볼 수 있어요.<br>웹캠이 없다면 화면을 둘러보고 <b class="gate-demo-link" onclick="goDemo()">데모 영상 보기</b>를 눌러 주세요.',
+    noCamBtn:'웹캠 다시 확인',
+    gateClose:'닫고 화면 둘러보기',
+    demoMissing:'데모 영상 파일(demo/demo.mp4)이 아직 없습니다.',
     cameraError:'카메라 오류',
     confidence:'정확도',
     resultTitle:'번역 결과',
@@ -1152,6 +1244,16 @@ const UI_TEXT={
     refGuide:'Show a sign',
     camTitle:'Live Cam',
     cameraStarting:'Starting camera...',
+    demoBadge:'This is a demo version',
+    demoWatch:'Watch demo video',
+    gateTitle:'A webcam is required',
+    gateBody:'This demo recognizes hand signs through your webcam.<br>Connect a webcam, then <b>allow</b> camera access in your browser.',
+    gateBtn:'Connect webcam and start',
+    noCamTitle:'No webcam found',
+    noCamBody:'Connect a webcam to try it yourself.<br>No webcam? Look around and press <b class="gate-demo-link" onclick="goDemo()">Watch demo video</b>.',
+    noCamBtn:'Check webcam again',
+    gateClose:'Close and look around',
+    demoMissing:'The demo video file (demo/demo.mp4) is not available yet.',
     cameraError:'Camera error',
     confidence:'Confidence',
     resultTitle:'Translation Result',
@@ -1174,6 +1276,16 @@ const UI_TEXT={
     refGuide:'手話を見せてください',
     camTitle:'ライブカメラ',
     cameraStarting:'カメラ起動中...',
+    demoBadge:'デモ版です',
+    demoWatch:'デモ動画を見る',
+    gateTitle:'ウェブカメラが必要です',
+    gateBody:'このデモはウェブカメラで手の動きを認識します。<br>ウェブカメラを接続し、ブラウザでカメラの使用を<b>許可</b>してください。',
+    gateBtn:'ウェブカメラを接続して開始',
+    noCamTitle:'ウェブカメラが見つかりません',
+    noCamBody:'ウェブカメラを接続すると、実際に体験できます。<br>ウェブカメラがない場合は、画面を見て<b class="gate-demo-link" onclick="goDemo()">デモ動画を見る</b>を押してください。',
+    noCamBtn:'ウェブカメラを再確認',
+    gateClose:'閉じて画面を見る',
+    demoMissing:'デモ動画ファイル（demo/demo.mp4）がまだありません。',
     cameraError:'カメラエラー',
     confidence:'信頼度',
     resultTitle:'翻訳結果',
@@ -1196,6 +1308,16 @@ const UI_TEXT={
     refGuide:'请展示手语',
     camTitle:'实时摄像头',
     cameraStarting:'摄像头启动中...',
+    demoBadge:'这是演示版本',
+    demoWatch:'观看演示视频',
+    gateTitle:'需要使用摄像头',
+    gateBody:'本演示通过摄像头识别手势。<br>请连接摄像头，并在浏览器中<b>允许</b>使用摄像头。',
+    gateBtn:'连接摄像头并开始',
+    noCamTitle:'未找到摄像头',
+    noCamBody:'连接摄像头后即可亲自体验。<br>没有摄像头？请先浏览页面，然后点击<b class="gate-demo-link" onclick="goDemo()">观看演示视频</b>。',
+    noCamBtn:'重新检测摄像头',
+    gateClose:'关闭并浏览页面',
+    demoMissing:'演示视频文件（demo/demo.mp4）尚未提供。',
     cameraError:'摄像头错误',
     confidence:'准确度',
     resultTitle:'翻译结果',
@@ -1248,19 +1370,20 @@ const GALLERY_TEXT={
 let practiceOn=false, practicePhrase=null, practiceKey='', lastD=null;
 const PRACTICE_PHRASES=[
   {text:'반갑습니다',jamo:'ㅂㅏㄴㄱㅏㅂㅅㅡㅂㄴㅣㄷㅏ'},
-  {text:'사랑합니다',jamo:'ㅅㅏㄹㅏㅇㅎㅏㅂㄴㅣㄷㅏ'},
-  {text:'고맙습니다',jamo:'ㄱㅗㅁㅏㅂㅅㅡㅂㄴㅣㄷㅏ'},
+  {text:'파이팅',jamo:'ㅍㅏㅇㅣㅌㅣㅇ'},
+  {text:'오랜만이야',jamo:'ㅇㅗㄹㅐㄴㅁㅏㄴㅇㅣㅇㅑ'},
+  {text:'부탁해요',jamo:'ㅂㅜㅌㅏㄱㅎㅐㅇㅛ'},
   {text:'미안합니다',jamo:'ㅁㅣㅇㅏㄴㅎㅏㅂㄴㅣㄷㅏ'}
 ];
 const PRACTICE_TEXT={
   ko:{hint:'체험하고 싶은 문장을 선택한 뒤 수어를 따라 해 보세요.',choose:'체험할 문장을 선택하세요',next:'다음 수어',
-      combine:'두 손을 모두 쥐어 글자를 조합하세요',wrong:'다른 수어로 인식되었습니다. 다음 수어를 다시 해 보세요.',done:'완성되었습니다!'},
+      combine:'두 손을 모두 쥐어 글자를 조합하세요',wrong:'다른 수어로 인식되었습니다. 다음 수어를 다시 해 보세요.',done:'완성되었습니다!',skip:'건너뛰기',skipHint:'단축키: →'},
   en:{hint:'Pick a sentence you want to try, then follow the signs one by one.',choose:'Pick a sentence to try',next:'Next sign',
-      combine:'Close both fists to combine the letters',wrong:'A different sign was detected. Please try the next sign again.',done:'Done!'},
+      combine:'Close both fists to combine the letters',wrong:'A different sign was detected. Please try the next sign again.',done:'Done!',skip:'Skip',skipHint:'Shortcut: →'},
   ja:{hint:'体験したい文を選んで、手話をまねしてみましょう。',choose:'体験する文を選んでください',next:'次の手話',
-      combine:'両手を握って文字を組み合わせてください',wrong:'別の手話として認識されました。次の手話をもう一度お試しください。',done:'完成しました！'},
+      combine:'両手を握って文字を組み合わせてください',wrong:'別の手話として認識されました。次の手話をもう一度お試しください。',done:'完成しました！',skip:'スキップ',skipHint:'ショートカット: →'},
   zh:{hint:'选择想体验的句子，然后模仿手语。',choose:'请选择要体验的句子',next:'下一个手语',
-      combine:'双手握拳以组合文字',wrong:'识别为其他手语，请再做一次下一个手语。',done:'完成！'}
+      combine:'双手握拳以组合文字',wrong:'识别为其他手语，请再做一次下一个手语。',done:'完成！',skip:'跳过',skipHint:'快捷键: →'}
 };
 
 function practiceJamo(){
@@ -1296,6 +1419,31 @@ async function practiceSync(buf){
   }catch(e){}
   practiceSyncing=false;
 }
+
+// 건너뛰기: 인식이 안 되는 글자를 수동으로 통과시킨다 (현재 글자를 인식된 것으로 처리)
+async function skipPractice(){
+  if(!practicePhrase) return;
+  const st=practiceState(lastD);
+  if(st.done || st.full) return;
+  const next=practiceJamo().slice(0,st.matched+1);
+  try{
+    await fetch('/practice-sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({jamo:next})});
+  }catch(e){ return; }
+  practiceNoticeUntil=0;
+  lastD=Object.assign({},lastD||{},{jamo_buffer:next.slice()});
+  practiceKey='';
+  renderPractice();
+}
+
+// 단축키: → 키로도 건너뛰기 (체험 모드에서만, 키를 누르고 있어도 한 번만)
+document.addEventListener('keydown',e=>{
+  if(e.key!=='ArrowRight' || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+  const tag=(e.target && e.target.tagName) || '';
+  if(['INPUT','TEXTAREA','SELECT'].includes(tag)) return;
+  if(!practiceOn || !practicePhrase) return;
+  e.preventDefault();
+  skipPractice();
+});
 
 function practiceState(d){
   const target=practiceJamo();
@@ -1347,9 +1495,8 @@ function renderPractice(){
       bigCls=st.wrong ? 'wrong' : '';
     }
     const big=`<div class="pr-big ${bigCls}"><div class="pr-big-img">${bigVisual}</div><div class="pr-big-name">${bigName}</div></div>`;
-    stage=`${big}<div class="pr-info"><div class="pr-target">${practicePhrase.text}</div><div class="pr-steps">${tiles}<div class="pr-arrow">&rarr;</div>${combineTile}</div><div class="pr-msg${msgCls}">${msg}</div></div>`;
+    stage=`${big}<div class="pr-info"><div class="pr-target">${practicePhrase.text}</div><div class="pr-steps">${tiles}<div class="pr-arrow">&rarr;</div>${combineTile}</div><div class="pr-msg${msgCls}">${msg}</div>${(st.done||st.full)?'':`<div class="pr-skip-row"><button class="pr-skip" onclick="skipPractice()">${t.skip||'건너뛰기'}</button><span class="pr-skip-hint">${t.skipHint||''}</span></div>`}</div>`;
   }
-  card.querySelector('.pr-hint').textContent=t.hint;
   card.querySelector('.pr-chips').innerHTML=chips;
   card.querySelector('.pr-stage').innerHTML=stage;
 }
@@ -1458,6 +1605,17 @@ function uiText(){
 function updateUiText(){
   const t=uiText();
   const set=(id,text)=>{const el=document.getElementById(id); if(el) el.textContent=text;};
+  set('demo-badge',t.demoBadge);
+  set('demo-watch-label',t.demoWatch);
+  set('demo-modal-missing',t.demoMissing);
+  set('gate-badge',t.demoBadge);
+  const noCam=(typeof gateMode!=='undefined' && gateMode==='nocam');
+  set('gate-title',noCam ? t.noCamTitle : t.gateTitle);
+  set('gate-btn',noCam ? t.noCamBtn : t.gateBtn);
+  set('gate-close',t.gateClose);
+  set('cam-demo-link',t.demoWatch);
+  set('gate-demo-btn',t.demoWatch);
+  const gateBody=document.getElementById('gate-body'); if(gateBody) gateBody.innerHTML=noCam ? t.noCamBody : t.gateBody;
   set('app-title',t.appTitle);
   set('app-sub',t.appSub);
   set('lang-label',t.langLabel);
@@ -1532,6 +1690,9 @@ async function startCamera(){
   }catch(e){
     document.getElementById('cam-status').textContent=uiText().cameraStarting;
     document.getElementById('processed-frame').style.display='block';
+    // 권한 거부 등으로 카메라를 못 켠 경우: 다시 안내 창(데모 영상)을 띄운다
+    document.getElementById('cam-gate').classList.remove('hidden');
+    setGateMode('nocam');
   }
   processFrame(); // 카메라 실패해도 항상 실행
 }
@@ -1609,8 +1770,97 @@ async function processFrame(){
   requestAnimationFrame(processFrame);
 }
 
+// 웹캠 안내 창: 시작 버튼을 눌러야 카메라 권한을 요청하고 인식을 시작한다
+// 웹캠이 없으면(또는 권한이 거부되면) 데모 영상을, 있으면 직접 체험 버튼을 보여준다
+var gateMode='camera';
+
+async function hasCamera(){
+  try{
+    const ds=await navigator.mediaDevices.enumerateDevices();
+    return ds.some(d=>d.kind==='videoinput');
+  }catch(e){ return false; }
+}
+
+function setGateMode(mode){
+  gateMode=mode;
+  document.querySelector('.cam-gate-card').classList.toggle('nocam',mode==='nocam');
+  // 카메라가 연결되지 않았으면 '카메라 시작 중...' 문구는 숨기고 '데모 영상 보기'만 보여준다
+  document.getElementById('cam-status-wrap').classList.toggle('nocam',mode==='nocam');
+  updateUiText();
+}
+
+async function refreshGate(){
+  setGateMode((await hasCamera()) ? 'camera' : 'nocam');
+}
+
+async function gateAction(){
+  if(gateMode==='nocam'){ await refreshGate(); return; }
+  enterApp();
+}
+
+// 페이지 안에서 데모 영상 보기 (헤더의 '데모 영상 보기' 버튼)
+function openDemo(){
+  const modal=document.getElementById('demo-modal');
+  const card=modal.querySelector('.demo-modal-card');
+  const v=document.getElementById('demo-modal-video');
+  if(!v.getAttribute('src')){
+    v.onerror=()=>card.classList.add('missing');
+    v.src='/demo-video';
+  }
+  card.classList.remove('missing');
+  modal.classList.remove('hidden');
+  const p=v.play(); if(p && p.catch) p.catch(()=>{});
+}
+
+// 홈(안내 창)에서 '데모 영상 보기': 작동 화면으로 들어가면서 바로 데모 영상을 연다.
+// 웹캠이 있으면 영상을 닫은 뒤 카메라를 시작해 바로 체험할 수 있게 한다.
+var pendingCameraStart=false;
+function goDemo(){
+  pendingCameraStart=(gateMode==='camera');
+  closeGate();
+  openDemo();
+}
+
+function closeDemo(){
+  const v=document.getElementById('demo-modal-video');
+  v.pause();
+  document.getElementById('demo-modal').classList.add('hidden');
+  if(pendingCameraStart){ pendingCameraStart=false; startCamera(); }
+}
+
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape' && !document.getElementById('demo-modal').classList.contains('hidden')) closeDemo();
+});
+
+function closeGate(){
+  document.getElementById('cam-gate').classList.add('hidden');
+}
+
+// 카메라 안내 문구('카메라 시작 중...' 등)가 보이는 동안에만 그 아래 '데모 영상 보기'를 보여준다
+(function(){
+  const status=document.getElementById('cam-status');
+  const wrap=document.getElementById('cam-status-wrap');
+  const sync=()=>{ wrap.style.display=(status.style.display==='none') ? 'none' : 'flex'; };
+  new MutationObserver(sync).observe(status,{attributes:true,attributeFilter:['style']});
+  sync();
+})();
+
+async function enterApp(){
+  document.getElementById('cam-gate').classList.add('hidden');
+  await startCamera();
+}
+
+if(navigator.mediaDevices && navigator.mediaDevices.addEventListener){
+  navigator.mediaDevices.addEventListener('devicechange',()=>{
+    if(!document.getElementById('cam-gate').classList.contains('hidden')) refreshGate();
+  });
+}
+
+// 녹화용: 주소 뒤에 ?rec=1 을 붙이면 '데모 버전입니다' 배지를 숨긴다
+if(new URLSearchParams(location.search).get('rec')==='1') document.body.classList.add('rec');
+
 updateUiText();
-startCamera();
+refreshGate();
 </script>
 </body>
 </html>"""
